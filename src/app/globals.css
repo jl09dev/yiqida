@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #18181b;
+  --color-brand-dark: #000000;
+  --color-brand-soft: #f4f4f5;
+  --color-ink: #18181b;
+  --color-muted: #71717a;
+  --color-line: #e4e4e7;
+  --color-canvas: #fafafa;
+  --font-sans: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  background: #e4e4e7;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- 地圖 ---- */
+.leaflet-tile-pane {
+  filter: grayscale(1) contrast(0.8) brightness(1.12);
+}
+
+.map-pin {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #18181b;
+  color: #fff;
+  font: 600 13px/1.2 var(--font-sans);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+}
+
+.map-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  background: #18181b;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 2px;
+}
+
+.map-pin b {
+  position: relative;
+  z-index: 1;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #fff;
+  color: #18181b;
+  font-size: 11px;
+  text-align: center;
+}
+
+.map-pin span {
+  position: relative;
+  z-index: 1;
+}
+
+.map-pin.is-home {
+  background: #fff;
+  color: #18181b;
+  border: 1.5px solid #18181b;
+  font-weight: 500;
+  cursor: default;
+}
+
+.map-pin.is-home::after {
+  background: #fff;
+  border-right: 1.5px solid #18181b;
+  border-bottom: 1.5px solid #18181b;
+  bottom: -6px;
+}
+
+
+.map-dot {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #18181b;
+  border: 3px solid #fff;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.35);
+  color: #fff;
+  font: 700 11px/1 var(--font-sans);
+  cursor: pointer;
+  transition: width 0.15s, height 0.15s;
+}
+
+.map-dot.is-selected {
+  width: 36px;
+  height: 36px;
+  font-size: 14px;
+  box-shadow: 0 0 0 6px rgb(24 24 27 / 0.18), 0 2px 8px rgb(0 0 0 / 0.4);
+}
