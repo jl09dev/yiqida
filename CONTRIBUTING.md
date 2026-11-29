@@ -64,7 +64,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `src/app/layout.tsx`、`src/app/globals.css`、`src/app/(app)/layout.tsx` | A |
 | `src/app/login/`、`src/app/onboarding/` | A |
 | `src/components/ui.tsx`、`src/components/DemoBanner.tsx`、`src/lib/format.ts` | A |
-| `src/lib/supabase/`、`src/lib/data/types.ts`、`src/lib/data/auth.ts` | A |
+| `src/proxy.ts`、`src/lib/supabase/`、`src/lib/data/types.ts`、`src/lib/data/auth.ts` | A |
 | `supabase/migrations/*_a_*.sql`、`supabase/seed.sql`、`.env.example` | A |
 | `src/app/(app)/page.tsx`、`src/app/(app)/trips/new/` | B |
 | `src/app/(app)/trips/[id]/page.tsx`、`src/app/(app)/trips/[id]/TripDetail.tsx` | B |
@@ -96,7 +96,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
   - 檢查所有規格條件，不靠畫面按鈕是否顯示；
   - 需要防止同時操作時，用 `select ... for update` 鎖定行程列；
   - 失敗時回傳清楚的中文原因，不要只丟出錯誤代碼。
-- 函式若使用 `security definer`，必須設定 `set search_path = public`，並在函式開頭檢查權限。
+- 函式若使用 `security definer`，必須設定 `set search_path = ''`，函式內的資料表一律寫完整名稱（例如 `public.trips`），並在函式開頭檢查權限。
 - **每位組員用自己的免費 Supabase 專案開發測試**（dev 專案），套用 `supabase/migrations/` 與 `supabase/seed.sql`。
   正式（production）專案只有 A 能存取，任何人都不要把正式專案的金鑰放進自己的電腦。
 - 詳細設定步驟見 `docs/dev-setup.md`（由 A 在第 0 階段撰寫）。

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { TripList, TripRow } from "@/components/Trip";
 import { Empty, Splash, VerifiedBadge, cx } from "@/components/ui";
-import { signOut } from "@/lib/auth";
+import { signOut } from "@/lib/data/auth";
 import { getMe, myMembership, pendingReviewTrips, useDemo, useNow } from "@/lib/store";
 
 export default function MyTripsPage() {

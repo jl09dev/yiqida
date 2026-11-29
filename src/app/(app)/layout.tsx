@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Splash, cx } from "@/components/ui";
-import { useAuth } from "@/lib/auth";
+import { useAuth } from "@/lib/data/auth";
 import { getMe, pendingReviewTrips, syncMe, useDemo } from "@/lib/store";
 
 /** 登入後的頁面共用：未登入導到登入頁、未完成初次設定導到設定頁，並顯示底部導覽 */
@@ -15,7 +15,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const me = s ? getMe(s) : undefined;
   const profile = auth.status === "signedIn" ? auth.profile : null;
-  const onboarded = !!profile?.terms_accepted_at;
+  const onboarded = !!profile?.termsAcceptedAt;
   // 假資料裡的「我」要跟真實登入者一致，其餘頁面才認得
   const synced = !!s && s.loggedIn && !!me && !!profile && me.email === profile.email && me.nickname === profile.nickname;
   const ready = onboarded && synced;
@@ -28,8 +28,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         email: profile.email,
         nickname: profile.nickname ?? "",
         gender: profile.gender ?? "female",
-        termsAcceptedAt: profile.terms_accepted_at ?? "",
-        isAdmin: profile.is_admin,
+        termsAcceptedAt: profile.termsAcceptedAt ?? "",
+        isAdmin: profile.isAdmin,
       });
   }, [auth.status, profile, onboarded, synced, s, router]);
 

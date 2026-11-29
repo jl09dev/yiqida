@@ -3,17 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Splash, inputClass } from "@/components/ui";
-import { NCCU_EMAIL, useAuth } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
-
-/** 把 Supabase 回傳的錯誤轉成看得懂的中文 */
-function explain(error: { message: string; status?: number; code?: string }, stage: "send" | "verify") {
-  const msg = error.message ?? "";
-  if (msg.includes("nccu.edu.tw") || msg.includes("政大信箱")) return "只接受政大信箱（@nccu.edu.tw 結尾）";
-  if (error.status === 429 || error.code?.includes("rate_limit")) return "操作太頻繁，請稍等一下再試";
-  if (stage === "verify") return "驗證碼錯誤或已過期，請確認後再試，或重寄一次";
-  return `寄送失敗，請稍後再試（${msg}）`;
-}
+import { sendOtp, useAuth, verifyOtp } from "@/lib/data/auth";
 
 export default function LoginPage() {
   const auth = useAuth();
@@ -34,7 +24,7 @@ export default function LoginPage() {
   );
 
   // 已登入：依是否完成初次設定決定去哪一頁
-  const next = auth.status === "signedIn" ? (auth.profile.terms_accepted_at ? "/" : "/onboarding") : null;
+  const next = auth.status === "signedIn" ? (auth.profile.termsAcceptedAt ? "/" : "/onboarding") : null;
   useEffect(() => {
     if (next) router.replace(next);
   }, [next, router]);
@@ -54,27 +44,22 @@ export default function LoginPage() {
 
   async function sendCode(e?: React.FormEvent) {
     e?.preventDefault();
-    const v = email.trim().toLowerCase();
-    if (!NCCU_EMAIL.test(v)) return setError("只接受政大信箱（@nccu.edu.tw 結尾）");
-    if (!supabase) return setError("尚未設定 Supabase 金鑰，暫時無法寄送驗證碼");
     setError("");
     setBusy(true);
-    const { error: err } = await supabase.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });
+    const r = await sendOtp(email);
     setBusy(false);
-    if (err) return setError(explain(err, "send"));
+    if (!r.ok) return setError(r.reason);
     setStep("code");
     startCooldown();
   }
 
   async function verify(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(code)) return setError("請輸入 6 位數驗證碼");
-    if (!supabase) return;
     setError("");
     setBusy(true);
-    const { error: err } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code, type: "email" });
+    const r = await verifyOtp(email, code);
     setBusy(false);
-    if (err) setError(explain(err, "verify"));
+    if (!r.ok) setError(r.reason);
     // 成功後登入狀態會更新，上面的 effect 會自動導頁
   }
 

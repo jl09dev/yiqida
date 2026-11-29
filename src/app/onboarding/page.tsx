@@ -3,8 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, Field, Splash, VerifiedBadge, cx, inputClass } from "@/components/ui";
-import { refreshProfile, signOut, useAuth } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+import { completeOnboarding, signOut, useAuth } from "@/lib/data/auth";
 
 type Gender = "male" | "female";
 
@@ -18,7 +17,7 @@ export default function OnboardingPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const redirect = auth.status === "signedOut" ? "/login" : auth.status === "signedIn" && auth.profile.terms_accepted_at ? "/" : null;
+  const redirect = auth.status === "signedOut" ? "/login" : auth.status === "signedIn" && auth.profile.termsAcceptedAt ? "/" : null;
   useEffect(() => {
     if (redirect) router.replace(redirect);
   }, [redirect, router]);
@@ -30,15 +29,15 @@ export default function OnboardingPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!valid || !supabase) return;
+    if (!valid || !gender) return;
     setBusy(true);
     setError("");
-    const { error: err } = await supabase.rpc("complete_onboarding", { p_nickname: nick, p_gender: gender });
-    if (err && !err.message.includes("already_onboarded")) {
+    const r = await completeOnboarding(nick, gender);
+    if (!r.ok) {
       setBusy(false);
-      return setError(`儲存失敗，請再試一次（${err.message}）`);
+      return setError(r.reason);
     }
-    await refreshProfile(); // 讀到新的 profile 後，上面的 effect 會導到首頁
+    // 讀到新的 profile 後，上面的 effect 會導到首頁
   }
 
   return (
