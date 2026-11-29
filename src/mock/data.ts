@@ -1,13 +1,9 @@
 /**
- * Demo 用假資料。之後接上 Supabase 時，這個檔案整個換成資料庫查詢即可。
- * 型別與欄位對應 docs/spec.md「資料表設計」。
+ * Demo 用假資料（第 2 階段整合後刪除）。型別與常數的唯一來源是 src/lib/data/types.ts。
+ * 這裡的資料形狀對應資料表欄位，只給 src/lib/store.ts 與 src/lib/data/mock-views.ts 使用。
  */
 
-export type Gender = "male" | "female";
-export type GenderPref = "any" | "same";
-export type TripStatus = "recruiting" | "closed" | "departed" | "completed" | "cancelled";
-export type MemberStatus = "joined" | "left" | "completed" | "no_show";
-export type PickupId = "zq10" | "main_gate" | "shanju";
+import { placeOf, type Coord, type CreditType, type Gender, type GenderPref, type MemberStatus, type PickupId, type ReportStatus, type TripStatus } from "@/lib/data/types";
 
 export interface Profile {
   id: string;
@@ -24,7 +20,7 @@ export interface Trip {
   pickup: PickupId;
   destination: string;
   /** 下車位置座標，開團時在地圖上點選 */
-  destCoord?: [number, number] | null;
+  destCoord?: Coord | null;
   departAt: string; // ISO
   maxMembers: number; // 2–4，含主揪
   genderPref: GenderPref;
@@ -64,7 +60,7 @@ export interface CreditEvent {
   id: string;
   userId: string;
   tripId: string;
-  type: "left_after_close" | "no_show";
+  type: CreditType;
   createdAt: string;
 }
 
@@ -75,7 +71,7 @@ export interface Report {
   reportedId: string | null;
   category: string;
   description: string;
-  status: "pending" | "resolved";
+  status: ReportStatus;
   decision: string | null;
   resolvedAt: string | null;
   createdAt: string;
@@ -90,23 +86,6 @@ export interface DemoData {
   credits: CreditEvent[];
   reports: Report[];
 }
-
-// ---- 固定選項 ----
-
-export const PICKUPS: { id: PickupId; label: string; short: string; hint?: string }[] = [
-  { id: "zq10", label: "自強十舍門口", short: "自十", hint: "地圖 C92" },
-  { id: "main_gate", label: "正門", short: "正門" },
-  { id: "shanju", label: "山居", short: "山居" },
-];
-
-export const DESTINATION_QUICK = ["公館", "臺北車站", "信義"];
-
-export const LOW_SCORE_REASONS = ["未到場", "嚴重遲到", "態度不佳", "未依約分攤費用", "其他"];
-
-export const REPORT_CATEGORIES = ["未到場", "遲到", "不當言行或騷擾", "費用糾紛", "安全疑慮", "其他"];
-
-export const MAX_ADVANCE_DAYS = 7;
-export const MAX_MEMBERS = 4;
 
 /** 目前登入者在 demo 中固定使用這個 id */
 export const ME = "me";
@@ -214,27 +193,3 @@ export function createSeed(now: number): DemoData {
   return { profiles, trips: withCoords, members, messages, ratings, credits, reports };
 }
 
-// ---- 地圖 ----
-
-/** 政大（地圖中心參考點） */
-export const NCCU_COORD: [number, number] = [24.9869, 121.5762];
-
-/**
- * 已知地點的座標。目的地文字只要包含地點名稱（例如「臺北車站東三門」包含「臺北車站」）
- * 就能自動帶入座標（快選與假資料用）；其他目的地由開團者在地圖上點選。
- */
-export const KNOWN_PLACES: { name: string; aliases?: string[]; coord: [number, number] }[] = [
-  { name: "公館", coord: [25.0147, 121.5343] },
-  { name: "臺北車站", aliases: ["台北車站", "北車"], coord: [25.0478, 121.517] },
-  { name: "信義", aliases: ["市政府", "101"], coord: [25.0339, 121.5645] },
-  { name: "松山機場", coord: [25.0634, 121.5519] },
-  { name: "動物園", coord: [24.9983, 121.5795] },
-  { name: "景美", coord: [24.9929, 121.541] },
-  { name: "西門", coord: [25.0421, 121.5081] },
-  { name: "南港", coord: [25.053, 121.607] },
-  { name: "板橋", coord: [25.0143, 121.4633] },
-];
-
-export function placeOf(destination: string) {
-  return KNOWN_PLACES.find((p) => [p.name, ...(p.aliases ?? [])].some((n) => destination.includes(n)));
-}

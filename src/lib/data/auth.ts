@@ -6,21 +6,9 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { syncMe } from "@/lib/store";
 import { getSupabase } from "@/lib/supabase/client";
-
-// 第 3 步會把這兩個型別搬到 src/lib/data/types.ts
-export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; reason: string };
-
-export interface MyProfile {
-  id: string;
-  email: string;
-  nickname: string | null;
-  gender: "male" | "female" | null;
-  termsAcceptedAt: string | null;
-  isAdmin: boolean;
-}
-
-export const NCCU_EMAIL = /^[^\s@]+@nccu\.edu\.tw$/i;
+import { NCCU_EMAIL, type Gender, type MyProfile, type Result } from "./types";
 
 const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，暫時無法使用（請檢查 .env.local）";
 
@@ -70,7 +58,7 @@ interface ProfileRow {
   id: string;
   email: string;
   nickname: string | null;
-  gender: "male" | "female" | null;
+  gender: Gender | null;
   terms_accepted_at: string | null;
   is_admin: boolean;
 }
@@ -102,7 +90,7 @@ export async function getMyProfile(): Promise<Result<{ profile: MyProfile | null
 }
 
 /** 初次設定：同意條款、暱稱、性別。只能做一次，由資料庫函式 complete_onboarding 檢查 */
-export async function completeOnboarding(nickname: string, gender: "male" | "female"): Promise<Result> {
+export async function completeOnboarding(nickname: string, gender: Gender): Promise<Result> {
   const nick = nickname.trim();
   if (nick.length < 1 || nick.length > 12) return { ok: false, reason: "暱稱需為 1–12 個字" };
   const supabase = getSupabase();
@@ -131,7 +119,12 @@ function set(next: AuthState) {
 
 async function loadProfile() {
   const r = await getMyProfile();
-  set(r.ok && r.profile ? { status: "signedIn", profile: r.profile } : { status: "signedOut" });
+  if (!r.ok || !r.profile) return set({ status: "signedOut" });
+  const p = r.profile;
+  // 還沒接 Supabase 的頁面用假資料，把真實登入者放進假資料裡當作「我」（第 2 階段整合後移除）
+  if (p.termsAcceptedAt && p.gender)
+    syncMe({ email: p.email, nickname: p.nickname ?? "", gender: p.gender, termsAcceptedAt: p.termsAcceptedAt, isAdmin: p.isAdmin });
+  set({ status: "signedIn", profile: p });
 }
 
 function start() {

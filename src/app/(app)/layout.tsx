@@ -5,40 +5,30 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Splash, cx } from "@/components/ui";
 import { useAuth } from "@/lib/data/auth";
-import { getMe, pendingReviewTrips, syncMe, useDemo } from "@/lib/store";
+import { useData, useHydrated } from "@/lib/data/hooks";
+import { pendingReviewTrips } from "@/lib/data/reviews";
 
 /** 登入後的頁面共用：未登入導到登入頁、未完成初次設定導到設定頁，並顯示底部導覽 */
 export default function AppLayout({ children }: { children: ReactNode }) {
-  const s = useDemo();
   const router = useRouter();
   const pathname = usePathname();
+  const hydrated = useHydrated();
   const auth = useAuth();
-  const me = s ? getMe(s) : undefined;
-  const profile = auth.status === "signedIn" ? auth.profile : null;
-  const onboarded = !!profile?.termsAcceptedAt;
-  // 假資料裡的「我」要跟真實登入者一致，其餘頁面才認得
-  const synced = !!s && s.loggedIn && !!me && !!profile && me.email === profile.email && me.nickname === profile.nickname;
-  const ready = onboarded && synced;
+  const me = auth.status === "signedIn" ? auth.profile : null;
+  const onboarded = !!me?.termsAcceptedAt;
+  const pendingData = useData(() => (me ? pendingReviewTrips() : Promise.resolve({ ok: true as const, trips: [] })), [me?.id]);
 
   useEffect(() => {
     if (auth.status === "signedOut") router.replace("/login");
-    else if (profile && !onboarded) router.replace("/onboarding");
-    else if (profile && s && !synced)
-      syncMe({
-        email: profile.email,
-        nickname: profile.nickname ?? "",
-        gender: profile.gender ?? "female",
-        termsAcceptedAt: profile.termsAcceptedAt ?? "",
-        isAdmin: profile.isAdmin,
-      });
-  }, [auth.status, profile, onboarded, synced, s, router]);
+    else if (me && !onboarded) router.replace("/onboarding");
+  }, [auth.status, me, onboarded, router]);
 
-  // 伺服器預先渲染時（s 為 null）照樣渲染子頁面，子頁面自己會顯示載入中
-  if (s && (!ready || !me)) return <Splash />;
+  // 伺服器預先渲染時照樣渲染子頁面（子頁面自己會顯示載入中）；瀏覽器端等登入狀態確定才顯示
+  if (!hydrated) return <main className="flex flex-1 flex-col">{children}</main>;
+  if (!me || !onboarded) return <Splash />;
 
   const hideNav = /^\/trips\/[^/]+\/chat/.test(pathname);
-  if (!s || !me) return <main className="flex flex-1 flex-col">{children}</main>;
-  const pending = pendingReviewTrips(s).length;
+  const pending = pendingData.data?.trips.length ?? 0;
 
   const tabs = [
     { href: "/", label: "找團", icon: SearchIcon, match: (p: string) => p === "/" || (p.startsWith("/trips/") && p !== "/trips/new") },

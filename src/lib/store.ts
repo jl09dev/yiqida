@@ -1,23 +1,14 @@
 "use client";
 
 /**
- * Demo 狀態管理：資料存在瀏覽器 localStorage，重新整理後還在。
- * 正式版會把這裡的動作改成呼叫 Supabase（例如 joinTrip → join_trip 資料庫函式）。
+ * Demo 假資料後端：資料存在瀏覽器 localStorage，重新整理後還在。第 2 階段整合後刪除。
+ * 頁面不要直接匯入這個檔案，一律透過 src/lib/data/ 的模組；B、C、D 把自己的模組改成 Supabase 後就不再用到這裡。
  */
 
 import { useSyncExternalStore } from "react";
-import {
-  createSeed,
-  ME,
-  MAX_ADVANCE_DAYS,
-  type DemoData,
-  type Gender,
-  type GenderPref,
-  type PickupId,
-  type Profile,
-  type Trip,
-  type TripStatus,
-} from "@/mock/data";
+import { emitDataChanged } from "@/lib/data/hooks";
+import { MAX_ADVANCE_DAYS, type Gender, type NewTripInput, type TripStatus } from "@/lib/data/types";
+import { createSeed, ME, type DemoData, type Profile } from "@/mock/data";
 
 const STORAGE_KEY = "yiqida-demo-v1";
 
@@ -60,6 +51,7 @@ function update(fn: (s: DemoState) => DemoState) {
     /* 無痕模式等情況存不了，就只留在記憶體 */
   }
   listeners.forEach((l) => l());
+  emitDataChanged();
 }
 
 export function getDemoSnapshot(): DemoState {
@@ -71,39 +63,9 @@ export function useDemo(): DemoState | null {
   return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
 
-// ---- 目前時間（每 30 秒更新一次） ----
+// ---- 時間 ----
 
 let nowCache = 0;
-const nowListeners = new Set<() => void>();
-let nowTimer: ReturnType<typeof setInterval> | null = null;
-
-function subscribeNow(cb: () => void) {
-  nowListeners.add(cb);
-  if (!nowTimer) {
-    nowTimer = setInterval(() => {
-      nowCache = Date.now();
-      nowListeners.forEach((l) => l());
-    }, 30_000);
-  }
-  return () => {
-    nowListeners.delete(cb);
-    if (nowListeners.size === 0 && nowTimer) {
-      clearInterval(nowTimer);
-      nowTimer = null;
-    }
-  };
-}
-
-export function useNow(): number {
-  return useSyncExternalStore(
-    subscribeNow,
-    () => {
-      if (nowCache === 0) nowCache = Date.now();
-      return nowCache;
-    },
-    () => 0,
-  );
-}
 
 function touchNow() {
   nowCache = Date.now();
@@ -160,49 +122,13 @@ function systemMessage(tripId: string, content: string) {
   return { id: uid("m"), tripId, senderId: null, content, createdAt: nowIso() };
 }
 
-export const NCCU_EMAIL = /^[^\s@]+@nccu\.edu\.tw$/i;
-
-export function login(email: string) {
-  const normalized = email.trim().toLowerCase();
-  update((s) => {
-    const me = getMe(s);
-    const profiles =
-      me && me.email === normalized
-        ? s.profiles
-        : [
-            ...s.profiles.filter((p) => p.id !== ME),
-            // Demo 中登入者同時是管理者，方便看後台；正式版只有指定帳號是管理者
-            { id: ME, email: normalized, nickname: "", gender: null, termsAcceptedAt: null, isAdmin: true },
-          ];
-    return { ...s, profiles, loggedIn: true };
-  });
-}
-
-export function logout() {
-  update((s) => ({ ...s, loggedIn: false }));
-}
-
-export function completeOnboarding(nickname: string, gender: Gender) {
-  update((s) => ({
-    ...s,
-    profiles: s.profiles.map((p) =>
-      p.id === ME ? { ...p, nickname: nickname.trim(), gender, termsAcceptedAt: nowIso() } : p,
-    ),
-  }));
-}
-
+/** 重設假資料，但保留目前登入者（登入是真的 Supabase 帳號） */
 export function resetDemo() {
-  update(() => freshState());
-}
-
-export interface NewTripInput {
-  pickup: PickupId;
-  destination: string;
-  destCoord: [number, number] | null;
-  departAt: string;
-  maxMembers: number;
-  genderPref: GenderPref;
-  note: string;
+  update((s) => {
+    const fresh = freshState();
+    const me = getMe(s);
+    return me ? { ...fresh, loggedIn: true, profiles: [...fresh.profiles, me] } : fresh;
+  });
 }
 
 export type Result = { ok: true; id?: string } | { ok: false; reason: string };
@@ -395,7 +321,6 @@ export function resolveReport(reportId: string, decision: string): Result {
   return { ok: true };
 }
 
-export type { Trip };
 
 /** 把真實登入者（Supabase 的 profile）放進假資料，讓其餘尚未接後端的頁面可以運作 */
 export function syncMe(p: { email: string; nickname: string; gender: Gender; termsAcceptedAt: string; isAdmin: boolean }) {

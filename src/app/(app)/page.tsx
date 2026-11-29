@@ -5,15 +5,15 @@ import { useState } from "react";
 import { MapView, type MapMarker } from "@/components/MapView";
 import { JoinAction, TripBrief, TripInfo, TripList, TripRow } from "@/components/Trip";
 import { Chip, Empty, Sheet, Splash, inputClass } from "@/components/ui";
-import { dayDiff, dayLabel } from "@/lib/format";
-import { useDemo, useNow } from "@/lib/store";
-import { DESTINATION_QUICK, MAX_ADVANCE_DAYS, PICKUPS, placeOf, type PickupId, type Trip } from "@/mock/data";
+import { dayLabel } from "@/lib/format";
+import { useData, useNow } from "@/lib/data/hooks";
+import { listOpenTrips } from "@/lib/data/trips";
+import { DESTINATION_QUICK, MAX_ADVANCE_DAYS, PICKUPS, placeOf, type PickupId, type TripView } from "@/lib/data/types";
 
 /** 距離在這個範圍內（約 300 公尺）的目的地合併成同一個圓點 */
 const SAME_PLACE = 0.003;
 
 export default function HomePage() {
-  const s = useDemo();
   const now = useNow();
   const [view, setView] = useState<"map" | "list">("map");
   const [day, setDay] = useState<number | "all">("all");
@@ -21,21 +21,18 @@ export default function HomePage() {
   const [dest, setDest] = useState("");
   const [openPlace, setOpenPlace] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // 地圖檢視不套用目的地關鍵字（搜尋框只在列表檢視出現）
+  const keyword = view === "list" ? dest : "";
+  const { data } = useData(() => listOpenTrips({ day, pickup, destination: keyword }), [day, pickup, keyword]);
 
-  if (!s || !now) return <Splash />;
-
-  const trips = s.trips
-    .filter((t) => t.status === "recruiting" && new Date(t.departAt).getTime() > now)
-    .filter((t) => day === "all" || dayDiff(t.departAt, now) === day)
-    .filter((t) => pickup === "all" || t.pickup === pickup)
-    .filter((t) => view === "map" || !dest.trim() || t.destination.includes(dest.trim()))
-    .sort((a, b) => a.departAt.localeCompare(b.departAt));
+  if (!now || !data) return <Splash />;
+  const trips = data.trips;
 
   // 依下車座標分組，同一個地點的團共用一個圓點
-  const groups: { marker: MapMarker; trips: Trip[] }[] = [];
-  const offMap: Trip[] = [];
+  const groups: { marker: MapMarker; trips: TripView[] }[] = [];
+  const offMap: TripView[] = [];
   for (const t of trips) {
-    const coord = t.destCoord ?? placeOf(t.destination)?.coord;
+    const coord = t.destCoord;
     if (!coord) {
       offMap.push(t);
       continue;
@@ -108,7 +105,7 @@ export default function HomePage() {
           ) : (
             <TripList>
               {trips.map((t) => (
-                <TripRow key={t.id} s={s} trip={t} now={now} onClick={() => setOpenId(t.id)} />
+                <TripRow key={t.id} trip={t} now={now} onClick={() => setOpenId(t.id)} />
               ))}
             </TripList>
           )}
@@ -116,8 +113,8 @@ export default function HomePage() {
         <Sheet open={!!open} onClose={close} title={open?.destination ?? ""}>
           {open && (
             <div className="space-y-5">
-              <TripInfo s={s} trip={open} now={now} />
-              <JoinAction s={s} trip={open} now={now} />
+              <TripInfo trip={open} now={now} />
+              <JoinAction trip={open} now={now} />
             </div>
           )}
         </Sheet>
@@ -181,8 +178,8 @@ export default function HomePage() {
                   ← 這裡的 {group.trips.length} 個團
                 </button>
               )}
-              <TripBrief s={s} trip={open} now={now} />
-              <JoinAction s={s} trip={open} now={now} />
+              <TripBrief trip={open} now={now} />
+              <JoinAction trip={open} now={now} />
             </div>
           ) : (
             group && (
@@ -192,7 +189,7 @@ export default function HomePage() {
                 </h2>
                 <TripList>
                   {group.trips.map((t) => (
-                    <TripRow key={t.id} s={s} trip={t} now={now} onClick={() => setOpenId(t.id)} />
+                    <TripRow key={t.id} trip={t} now={now} onClick={() => setOpenId(t.id)} />
                   ))}
                 </TripList>
               </div>

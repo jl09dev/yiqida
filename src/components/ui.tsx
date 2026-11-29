@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSyncExternalStore, type ReactNode, type ButtonHTMLAttributes } from "react";
 import { TRIP_STATUS } from "@/lib/format";
-import type { TripStatus } from "@/mock/data";
+import type { TripStatus } from "@/lib/data/types";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");

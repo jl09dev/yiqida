@@ -5,25 +5,15 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, Empty, Sheet, Splash, StatusBadge, TopBar, cx, toast } from "@/components/ui";
 import { MEMBER_STATUS, hhmm, pickupShort, tripTime } from "@/lib/format";
-import {
-  activeMembers,
-  completeTrip,
-  isActiveMember,
-  leaveTrip,
-  myMembership,
-  nicknameOf,
-  sendMessage,
-  setTripStatus,
-  useDemo,
-  useNow,
-} from "@/lib/store";
-import { ME } from "@/mock/data";
+import { cancelTrip, closeRecruiting, completeTrip, departTrip, leaveTrip, listMessages, sendMessage, subscribeMessages } from "@/lib/data/chat";
+import { useData, useNow } from "@/lib/data/hooks";
+import { getTrip } from "@/lib/data/trips";
+import type { MessageView, Result } from "@/lib/data/types";
 
 type SheetKind = null | "members" | "close" | "depart" | "complete" | "cancel" | "leave";
 
 export default function TripChat() {
   const { id } = useParams<{ id: string }>();
-  const s = useDemo();
   const now = useNow();
   const router = useRouter();
   const [text, setText] = useState("");
@@ -31,14 +21,21 @@ export default function TripChat() {
   const [noShow, setNoShow] = useState<string[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
 
-  const msgCount = s?.messages.filter((m) => m.tripId === id).length ?? 0;
+  const tripData = useData(() => getTrip(id), [id]);
+  const history = useData(() => listMessages(id), [id]);
+  // 進入聊天室後收到的新訊息（正式版來自 Realtime）
+  const [live, setLive] = useState<MessageView[]>([]);
+  useEffect(() => subscribeMessages(id, (m) => setLive((l) => [...l, m])), [id]);
+
+  const seen = new Set<string>();
+  const messages = [...(history.data?.messages ?? []), ...live].filter((m) => !seen.has(m.id) && !!seen.add(m.id));
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
-  }, [msgCount]);
+  }, [messages.length]);
 
-  if (!s || !now) return <Splash />;
-  const trip = s.trips.find((t) => t.id === id);
-  if (!trip || !isActiveMember(s, trip.id)) {
+  if (!now || !tripData.data || !history.data) return <Splash />;
+  const trip = tripData.data.trip;
+  if (!trip || trip.myStatus === null || trip.myStatus === "left") {
     return (
       <>
         <TopBar title="團內聊天室" back="/" />
@@ -55,17 +52,14 @@ export default function TripChat() {
     );
   }
 
-  const isHost = trip.hostId === ME;
-  const mine = myMembership(s, trip.id)!;
-  const members = activeMembers(s, trip.id);
-  const messages = s.messages.filter((m) => m.tripId === trip.id);
-  const others = members.filter((m) => m.userId !== ME);
+  const isHost = trip.myRole === "host";
+  const members = trip.members;
+  const others = members.filter((m) => !m.isMe);
 
-  function run(fn: () => { ok: boolean; reason?: string }, ok: string) {
-    const r = fn();
+  async function run(fn: () => Promise<Result>, ok: string) {
+    const r = await fn();
     setSheet(null);
-    if (!r.ok && "reason" in r) toast(r.reason ?? "操作失敗");
-    else toast(ok);
+    toast(r.ok ? ok : r.reason);
   }
 
   return (
@@ -130,7 +124,7 @@ export default function TripChat() {
             )}
           </div>
         )}
-        {trip.status === "completed" && mine.status !== "left" && (
+        {trip.status === "completed" && (
           <Link href={`/trips/${trip.id}/review`} className="mt-2 flex h-9 items-center justify-center rounded-xl bg-brand text-sm font-medium text-white">
             行程已完成，去互評 →
           </Link>
@@ -144,18 +138,18 @@ export default function TripChat() {
             <div key={m.id} className="text-center">
               <span className="rounded-full bg-zinc-200/70 px-3 py-1 text-xs text-muted">{m.content}</span>
             </div>
-          ) : m.senderId === ME ? (
+          ) : m.isMine ? (
             <div key={m.id} className="flex items-end justify-end gap-1.5">
               <span className="text-[10px] text-muted">{hhmm(m.createdAt)}</span>
               <div className="max-w-[75%] rounded-2xl rounded-br-md bg-brand px-3 py-2 text-[15px] text-white">{m.content}</div>
             </div>
           ) : (
             <div key={m.id} className="flex items-end gap-2">
-              <Avatar name={nicknameOf(s, m.senderId)} size="sm" />
+              <Avatar name={m.senderNickname ?? ""} size="sm" />
               <div className="max-w-[75%]">
                 <div className="mb-0.5 text-xs text-muted">
-                  {nicknameOf(s, m.senderId)}
-                  {m.senderId === trip.hostId && " · 主揪"}
+                  {m.senderNickname}
+                  {m.senderId === trip.host.id && " · 主揪"}
                 </div>
                 <div className="rounded-2xl rounded-bl-md bg-white px-3 py-2 text-[15px] shadow-sm">{m.content}</div>
               </div>
@@ -169,9 +163,10 @@ export default function TripChat() {
       {/* 輸入 */}
       <form
         className="flex gap-2 border-t border-line bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          sendMessage(trip.id, text);
+          const r = await sendMessage(trip.id, text);
+          if (!r.ok) return toast(r.reason);
           setText("");
         }}
       >
@@ -191,10 +186,10 @@ export default function TripChat() {
         <ul className="divide-y divide-line">
           {members.map((m) => (
             <li key={m.userId} className="flex items-center gap-3 py-2.5">
-              <Avatar name={nicknameOf(s, m.userId)} />
+              <Avatar name={m.nickname} />
               <span className="flex-1">
-                {nicknameOf(s, m.userId)}
-                {m.userId === ME && "（你）"}
+                {m.nickname}
+                {m.isMe && "（你）"}
               </span>
               <span className="text-xs text-muted">{m.role === "host" ? "主揪" : MEMBER_STATUS[m.status]}</span>
             </li>
@@ -208,7 +203,7 @@ export default function TripChat() {
         title="停止招募？"
         body="停止後這團會從找團列表隱藏、不再接受新成員，聊天室照常可用。之後才能標記出發。"
         action="停止招募"
-        onConfirm={() => run(() => setTripStatus(trip.id, "close"), "已停止招募")}
+        onConfirm={() => run(() => closeRecruiting(trip.id), "已停止招募")}
       />
       <Confirm
         open={sheet === "depart"}
@@ -216,7 +211,7 @@ export default function TripChat() {
         title="標記出發？"
         body="確認大家都上車了嗎？出發後成員就不能退出。"
         action="已出發"
-        onConfirm={() => run(() => setTripStatus(trip.id, "depart"), "已標記出發")}
+        onConfirm={() => run(() => departTrip(trip.id), "已標記出發")}
       />
       <Confirm
         open={sheet === "cancel"}
@@ -225,7 +220,7 @@ export default function TripChat() {
         body="取消後無法復原，所有成員都會看到行程已取消。主揪不能單獨退出，只能取消行程。"
         action="取消行程"
         danger
-        onConfirm={() => run(() => setTripStatus(trip.id, "cancel"), "行程已取消")}
+        onConfirm={() => run(() => cancelTrip(trip.id), "行程已取消")}
       />
       <Confirm
         open={sheet === "leave"}
@@ -238,8 +233,8 @@ export default function TripChat() {
         }
         action="退出"
         danger
-        onConfirm={() => {
-          const r = leaveTrip(trip.id);
+        onConfirm={async () => {
+          const r = await leaveTrip(trip.id);
           setSheet(null);
           if (!r.ok) toast(r.reason);
           else {
@@ -264,8 +259,8 @@ export default function TripChat() {
                     checked={noShow.includes(m.userId)}
                     onChange={(e) => setNoShow((v) => (e.target.checked ? [...v, m.userId] : v.filter((x) => x !== m.userId)))}
                   />
-                  <Avatar name={nicknameOf(s, m.userId)} size="sm" />
-                  <span className="flex-1">{nicknameOf(s, m.userId)}</span>
+                  <Avatar name={m.nickname} size="sm" />
+                  <span className="flex-1">{m.nickname}</span>
                   {noShow.includes(m.userId) && <span className="text-xs font-medium text-ink">未到場</span>}
                 </label>
               </li>
