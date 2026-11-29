@@ -109,6 +109,7 @@ npm run dev
 | 登入頁顯示「尚未設定 Supabase 金鑰」 | `.env.local` 沒存檔、變數名稱打錯，或改完沒重新啟動 |
 | 「信箱或密碼錯誤」 | 還沒執行 `seed.sql`，或 `NEXT_PUBLIC_SUPABASE_URL` 連到別的專案 |
 | 登入頁沒有「開發測試登入」 | `.env.local` 少了 `NEXT_PUBLIC_DEV_LOGIN=true`，或改完沒重新啟動 |
+| 執行 `seed.sql` 時跳出「This query creates tables without enabling Row Level Security」 | seed 用了執行完就刪除的暫存表，按 **Run without RLS** 即可。執行 migration 時出現這個警告則先按 **Cancel**，開 Issue 問 A |
 | SQL 出現 `already exists` | 這份之前已執行過，跳過即可 |
 | SQL 出現 `relation ... does not exist` | 順序錯了，先執行前面的 migration |
 | Supabase 選單全部變灰 | 專案被暫停，到首頁按 **Restore project** |
