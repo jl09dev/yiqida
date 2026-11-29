@@ -8,14 +8,14 @@
 import { useSyncExternalStore } from "react";
 import { syncMe } from "@/lib/store";
 import { getSupabase } from "@/lib/supabase/client";
-import { NCCU_EMAIL, type Gender, type MyProfile, type Result } from "./types";
+import { NCCU_EMAIL, NCCU_EMAIL_HINT, type Gender, type MyProfile, type Result } from "./types";
 
 const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，暫時無法使用（請檢查 .env.local）";
 
 /** 把 Supabase 回傳的錯誤轉成看得懂的中文 */
 function explain(error: { message?: string; status?: number; code?: string }, stage: "send" | "verify"): string {
   const msg = error.message ?? "";
-  if (msg.includes("nccu.edu.tw") || msg.includes("政大信箱")) return "只接受政大信箱（@nccu.edu.tw 結尾）";
+  if (msg.includes("nccu.edu.tw") || msg.includes("政大信箱")) return NCCU_EMAIL_HINT;
   if (error.status === 429 || error.code?.includes("rate_limit")) return "操作太頻繁，請稍等一下再試";
   if (stage === "verify") return "驗證碼錯誤或已過期，請確認後再試，或重寄一次";
   return `寄送失敗，請稍後再試（${msg}）`;
@@ -29,7 +29,7 @@ function normalize(email: string) {
 
 export async function sendOtp(email: string): Promise<Result> {
   const v = normalize(email);
-  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: "只接受政大信箱（@nccu.edu.tw 結尾）" };
+  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: NCCU_EMAIL_HINT };
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const { error } = await supabase.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });

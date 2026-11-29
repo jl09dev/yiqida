@@ -80,7 +80,7 @@ export default function LoginPage() {
               type="email"
               inputMode="email"
               autoComplete="email"
-              placeholder="學號@nccu.edu.tw"
+              placeholder="學號@nccu.edu.tw 或 @g.nccu.edu.tw"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);

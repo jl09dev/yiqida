@@ -21,7 +21,7 @@
   - 聊天訊息只有該團「已加入」的成員能讀與新增；
   - 回報只有回報者本人與管理者能讀；
   - 行程、成員、評分等**修改動作只能透過資料庫函式**，不開放前端直接改寫。
-- 新使用者登入時自動建立 `profiles` 列；`profiles.email` 必須是 `@nccu.edu.tw`（資料庫層也要檢查）。
+- 新使用者登入時自動建立 `profiles` 列；`profiles.email` 必須是 `@nccu.edu.tw` 或 `@g.nccu.edu.tw`（資料庫層也要檢查）。
 - 為 `messages` 開啟 Realtime。
 
 ### 3. 共用型別與資料存取層
@@ -51,7 +51,7 @@
 
 ## 第 1 階段：登入與初次設定（分支 `A/auth`，與 B、C、D 同時進行）
 
-- `auth.ts` 改成真的 Supabase Email OTP：寄 **6 位數驗證碼**（不是連結），只收 `@nccu.edu.tw`（前端與後端都檢查）。
+- `auth.ts` 改成真的 Supabase Email OTP：寄 **6 位數驗證碼**（不是連結），只收 `@nccu.edu.tw` 與 `@g.nccu.edu.tw`（前端與後端都檢查）。
 - 正式專案設定專用 Gmail 的 SMTP（應用程式密碼由 Allison 自己輸入）。
 - 初次設定頁：同意條款與隱私權政策（連到 D 做的 `/terms`、`/privacy`）、暱稱、性別（只有男、女）。
 - 未登入時進入 App 頁面要導回登入頁；未完成初次設定要導到設定頁。

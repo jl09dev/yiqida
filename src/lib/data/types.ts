@@ -32,7 +32,9 @@ export const REPORT_CATEGORIES = ["未到場", "遲到", "不當言行或騷擾"
 export const MAX_ADVANCE_DAYS = 7;
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 4;
-export const NCCU_EMAIL = /^[^\s@]+@nccu\.edu\.tw$/i;
+/** 政大信箱：@nccu.edu.tw 或學生 Google 帳號 @g.nccu.edu.tw */
+export const NCCU_EMAIL = /^[^\s@]+@(g\.)?nccu\.edu\.tw$/i;
+export const NCCU_EMAIL_HINT = "只接受政大信箱（@nccu.edu.tw 或 @g.nccu.edu.tw）";
 
 // ---- 地圖 ----
 
