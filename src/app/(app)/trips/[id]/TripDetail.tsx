@@ -3,15 +3,16 @@
 import { useParams } from "next/navigation";
 import { JoinAction, TripInfo } from "@/components/Trip";
 import { Card, Empty, Splash, TopBar } from "@/components/ui";
-import { useDemo, useNow } from "@/lib/store";
+import { useData, useNow } from "@/lib/data/hooks";
+import { getTrip } from "@/lib/data/trips";
 
 export default function TripDetail() {
   const { id } = useParams<{ id: string }>();
-  const s = useDemo();
   const now = useNow();
+  const { data } = useData(() => getTrip(id), [id]);
 
-  if (!s || !now) return <Splash />;
-  const trip = s.trips.find((t) => t.id === id);
+  if (!now || !data) return <Splash />;
+  const trip = data.trip;
 
   return (
     <div className="flex flex-col">
@@ -19,8 +20,8 @@ export default function TripDetail() {
       <div className="p-4">
         {trip ? (
           <Card className="space-y-5">
-            <TripInfo s={s} trip={trip} now={now} />
-            <JoinAction s={s} trip={trip} now={now} />
+            <TripInfo trip={trip} now={now} />
+            <JoinAction trip={trip} now={now} />
           </Card>
         ) : (
           <Empty>找不到這個行程</Empty>

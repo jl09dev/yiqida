@@ -3,7 +3,7 @@
 import "leaflet/dist/leaflet.css";
 import type { Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useRef } from "react";
-import { NCCU_COORD } from "@/mock/data";
+import { NCCU_COORD } from "@/lib/data/types";
 import { TILE_ATTRIBUTION, TILE_URL } from "./MapView";
 
 /** 開團用：在地圖上點一下設定下車位置，圓點可拖曳微調 */

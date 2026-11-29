@@ -5,24 +5,27 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { TripList, TripRow } from "@/components/Trip";
 import { Empty, Splash, VerifiedBadge, cx } from "@/components/ui";
-import { signOut } from "@/lib/data/auth";
-import { getMe, myMembership, pendingReviewTrips, useDemo, useNow } from "@/lib/store";
+import { signOut, useAuth } from "@/lib/data/auth";
+import { useData, useNow } from "@/lib/data/hooks";
+import { listMyTrips, pendingReviewTrips } from "@/lib/data/reviews";
 
 export default function MyTripsPage() {
-  const s = useDemo();
   const now = useNow();
   const router = useRouter();
+  const auth = useAuth();
   const [tab, setTab] = useState<"active" | "history">("active");
+  const mineData = useData(() => listMyTrips(), []);
+  const pendingData = useData(() => pendingReviewTrips(), []);
 
-  if (!s || !now) return <Splash />;
-  const me = getMe(s)!;
+  if (!now || auth.status !== "signedIn" || !mineData.data || !pendingData.data) return <Splash />;
+  const me = auth.profile;
 
-  const mine = s.trips.map((t) => ({ trip: t, m: myMembership(s, t.id) })).filter((x) => !!x.m);
+  const mine = mineData.data.trips;
   const active = mine
-    .filter(({ trip, m }) => m!.status === "joined" && ["recruiting", "closed", "departed"].includes(trip.status))
-    .sort((a, b) => a.trip.departAt.localeCompare(b.trip.departAt));
-  const history = mine.filter((x) => !active.includes(x)).sort((a, b) => b.trip.departAt.localeCompare(a.trip.departAt));
-  const pending = pendingReviewTrips(s);
+    .filter((t) => t.myStatus === "joined" && ["recruiting", "closed", "departed"].includes(t.status))
+    .sort((a, b) => a.departAt.localeCompare(b.departAt));
+  const history = mine.filter((t) => !active.includes(t));
+  const pending = pendingData.data.trips;
   const list = tab === "active" ? active : history;
 
   return (
@@ -53,7 +56,7 @@ export default function MyTripsPage() {
             <p className="mb-2 text-xs text-muted">待互評 {pending.length}</p>
             <TripList>
               {pending.map((t) => (
-                <TripRow key={t.id} s={s} trip={t} now={now} href={`/trips/${t.id}/review`} note="去互評" />
+                <TripRow key={t.id} trip={t} now={now} href={`/trips/${t.id}/review`} note="去互評" />
               ))}
             </TripList>
           </div>
@@ -73,16 +76,15 @@ export default function MyTripsPage() {
           </Empty>
         ) : (
           <TripList>
-            {list.map(({ trip, m }) => (
+            {list.map((trip) => (
               <TripRow
                 key={trip.id}
-                s={s}
                 trip={trip}
                 now={now}
                 showStatus
-                note={m!.status === "left" ? "你已退出" : m!.status === "no_show" ? "你未到場" : undefined}
+                note={trip.myStatus === "left" ? "你已退出" : trip.myStatus === "no_show" ? "你未到場" : undefined}
                 href={
-                  m!.status === "left" ? `/trips/${trip.id}` : trip.status === "completed" ? `/trips/${trip.id}/review` : `/trips/${trip.id}/chat`
+                  trip.myStatus === "left" ? `/trips/${trip.id}` : trip.status === "completed" ? `/trips/${trip.id}/review` : `/trips/${trip.id}/chat`
                 }
               />
             ))}

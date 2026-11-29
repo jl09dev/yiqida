@@ -3,50 +3,48 @@
 import { useState } from "react";
 import { Badge, Button, Card, Empty, Splash, cx, inputClass, toast } from "@/components/ui";
 import { fullDate, pickupShort } from "@/lib/format";
-import { activeMembers, getMe, nicknameOf, resolveReport, useDemo } from "@/lib/store";
+import { basicStats, listReports, resolveReport } from "@/lib/data/admin";
+import { useAuth } from "@/lib/data/auth";
+import { useData } from "@/lib/data/hooks";
 
 export default function AdminPage() {
-  const s = useDemo();
+  const auth = useAuth();
+  const isAdmin = auth.status === "signedIn" && auth.profile.isAdmin;
   const [filter, setFilter] = useState<"pending" | "resolved">("pending");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const reportData = useData(() => listReports(), []);
+  const statsData = useData(() => basicStats(), []);
 
-  if (!s) return <Splash />;
-  const me = getMe(s);
-  if (!me?.isAdmin)
+  if (auth.status !== "signedIn") return <Splash />;
+  if (!isAdmin)
     return (
       <div className="p-4">
         <Empty>只有管理者可以進入後台</Empty>
       </div>
     );
 
-  // 試辦指標（正式版改用資料庫查詢）
-  const total = s.trips.length;
-  const formed = s.trips.filter((t) => activeMembers(s, t.id).length >= 2).length;
-  const completed = s.trips.filter((t) => t.status === "completed").length;
-  const users = new Set(s.members.map((m) => m.userId));
-  const returning = [...users].filter((u) => {
-    const rows = s.members.filter((m) => m.userId === u && m.status !== "left");
-    return rows.some((m) => m.status === "completed") && rows.length >= 2;
-  }).length;
+  if (!reportData.data || !statsData.data) return <Splash />;
 
-  const reports = s.reports.filter((r) => r.status === filter).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const pendingCount = s.reports.filter((r) => r.status === "pending").length;
+  const stats = statsData.data.stats;
+  const all = reportData.data.reports;
+  const reports = all.filter((r) => r.status === filter);
+  const pendingCount = all.filter((r) => r.status === "pending").length;
 
   return (
     <div className="flex flex-col">
       <header className="sticky top-7 z-20 border-b border-line bg-white/95 px-4 py-4 backdrop-blur">
         <h1 className="text-xl font-bold">管理後台</h1>
-        <p className="text-xs text-muted">Demo 中你同時是管理者；正式版只有管理者帳號看得到這頁</p>
+        <p className="text-xs text-muted">只有管理者帳號看得到這頁</p>
       </header>
 
       <div className="space-y-5 p-4">
         <section>
           <h2 className="mb-2 text-sm font-semibold text-muted">試辦指標</h2>
           <div className="grid grid-cols-2 gap-2">
-            <Stat label="開團數" value={total} />
-            <Stat label="成團率（≥2 人）" value={total ? `${Math.round((formed / total) * 100)}%` : "—"} />
-            <Stat label="完成搭乘團數" value={completed} />
-            <Stat label="回頭使用人數" value={returning} />
+            <Stat label="開團數" value={stats.tripCount} />
+            <Stat label="成團率（≥2 人）" value={stats.tripCount ? `${Math.round(stats.formedRate * 100)}%` : "—"} />
+            <Stat label="完成搭乘團數" value={stats.completedCount} />
+            <Stat label="回頭使用人數" value={stats.returningUsers} />
           </div>
         </section>
 
@@ -70,7 +68,7 @@ export default function AdminPage() {
           <div className="space-y-3">
             {reports.length === 0 && <Empty>{filter === "pending" ? "沒有待處理的回報" : "還沒有處理過的回報"}</Empty>}
             {reports.map((r) => {
-              const trip = s.trips.find((t) => t.id === r.tripId);
+              const trip = r.trip;
               return (
                 <Card key={r.id} className="space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -80,21 +78,18 @@ export default function AdminPage() {
                   <p className="text-[15px]">{r.description}</p>
                   <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1 text-xs">
                     <dt className="text-muted">回報者</dt>
-                    <dd>{nicknameOf(s, r.reporterId)}</dd>
+                    <dd>{r.reporter.nickname}</dd>
                     <dt className="text-muted">被回報者</dt>
-                    <dd>{r.reportedId ? nicknameOf(s, r.reportedId) : "（整趟行程）"}</dd>
+                    <dd>{r.reported ? r.reported.nickname : "（整趟行程）"}</dd>
                     <dt className="text-muted">行程</dt>
-                    <dd>{trip ? `${fullDate(trip.departAt)} ${pickupShort(trip.pickup)} → ${trip.destination}` : r.tripId}</dd>
-                    {r.reportedId && (
+                    <dd>{trip ? `${fullDate(trip.departAt)} ${pickupShort(trip.pickup)} → ${trip.destination}` : "—"}</dd>
+                    {r.reportedCredits && (
                       <>
                         <dt className="text-muted">信用紀錄</dt>
                         <dd>
-                          {(() => {
-                            const c = s.credits.filter((x) => x.userId === r.reportedId);
-                            if (c.length === 0) return "無";
-                            const ns = c.filter((x) => x.type === "no_show").length;
-                            return `未到場 ${ns} 次、停招後退出 ${c.length - ns} 次`;
-                          })()}
+                          {r.reportedCredits.noShow + r.reportedCredits.leftAfterClose === 0
+                            ? "無"
+                            : `未到場 ${r.reportedCredits.noShow} 次、停招後退出 ${r.reportedCredits.leftAfterClose} 次`}
                         </dd>
                       </>
                     )}
@@ -115,8 +110,8 @@ export default function AdminPage() {
                       <Button
                         className="h-9 w-full text-sm"
                         disabled={!drafts[r.id]?.trim()}
-                        onClick={() => {
-                          const res = resolveReport(r.id, drafts[r.id] ?? "");
+                        onClick={async () => {
+                          const res = await resolveReport(r.id, drafts[r.id] ?? "");
                           if (!res.ok) toast(res.reason);
                           else toast("已記錄處理決定");
                         }}

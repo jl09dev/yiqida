@@ -3,7 +3,7 @@
 import "leaflet/dist/leaflet.css";
 import type { LayerGroup, Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useRef } from "react";
-import { NCCU_COORD } from "@/mock/data";
+import { NCCU_COORD } from "@/lib/data/types";
 
 export const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';

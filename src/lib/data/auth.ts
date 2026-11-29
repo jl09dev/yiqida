@@ -6,28 +6,16 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { syncMe } from "@/lib/store";
 import { getSupabase } from "@/lib/supabase/client";
-
-// 第 3 步會把這兩個型別搬到 src/lib/data/types.ts
-export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false; reason: string };
-
-export interface MyProfile {
-  id: string;
-  email: string;
-  nickname: string | null;
-  gender: "male" | "female" | null;
-  termsAcceptedAt: string | null;
-  isAdmin: boolean;
-}
-
-export const NCCU_EMAIL = /^[^\s@]+@nccu\.edu\.tw$/i;
+import { NCCU_EMAIL, NCCU_EMAIL_HINT, type Gender, type MyProfile, type Result } from "./types";
 
 const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，暫時無法使用（請檢查 .env.local）";
 
 /** 把 Supabase 回傳的錯誤轉成看得懂的中文 */
 function explain(error: { message?: string; status?: number; code?: string }, stage: "send" | "verify"): string {
   const msg = error.message ?? "";
-  if (msg.includes("nccu.edu.tw") || msg.includes("政大信箱")) return "只接受政大信箱（@nccu.edu.tw 結尾）";
+  if (msg.includes("nccu.edu.tw") || msg.includes("政大信箱")) return NCCU_EMAIL_HINT;
   if (error.status === 429 || error.code?.includes("rate_limit")) return "操作太頻繁，請稍等一下再試";
   if (stage === "verify") return "驗證碼錯誤或已過期，請確認後再試，或重寄一次";
   return `寄送失敗，請稍後再試（${msg}）`;
@@ -41,7 +29,7 @@ function normalize(email: string) {
 
 export async function sendOtp(email: string): Promise<Result> {
   const v = normalize(email);
-  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: "只接受政大信箱（@nccu.edu.tw 結尾）" };
+  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: NCCU_EMAIL_HINT };
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const { error } = await supabase.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });
@@ -57,6 +45,25 @@ export async function verifyOtp(email: string, code: string): Promise<Result> {
   // 成功後 onAuthStateChange 會觸發，useAuth() 會自動更新
 }
 
+/**
+ * 開發測試用的密碼登入：只有 .env.local 設定 NEXT_PUBLIC_DEV_LOGIN=true 時可用（正式網站不設定）。
+ * 測試帳號在 dev 專案後台建立，或由 supabase/seed.sql 建立；一般使用者都是驗證碼登入，沒有密碼。
+ */
+export const DEV_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEV_LOGIN === "true";
+
+export async function devSignInWithPassword(email: string, password: string): Promise<Result> {
+  if (!DEV_LOGIN_ENABLED) return { ok: false, reason: "測試帳號登入只在開發環境開放" };
+  const v = normalize(email);
+  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: NCCU_EMAIL_HINT };
+  if (!password) return { ok: false, reason: "請輸入密碼" };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  const { error } = await supabase.auth.signInWithPassword({ email: v, password });
+  if (!error) return { ok: true };
+  if (error.status === 429) return { ok: false, reason: "操作太頻繁，請稍等一下再試" };
+  return { ok: false, reason: "信箱或密碼錯誤（測試帳號要先在 dev 專案建立）" };
+}
+
 export async function signOut(): Promise<Result> {
   const supabase = getSupabase();
   if (!supabase) return { ok: true };
@@ -70,7 +77,7 @@ interface ProfileRow {
   id: string;
   email: string;
   nickname: string | null;
-  gender: "male" | "female" | null;
+  gender: Gender | null;
   terms_accepted_at: string | null;
   is_admin: boolean;
 }
@@ -102,7 +109,7 @@ export async function getMyProfile(): Promise<Result<{ profile: MyProfile | null
 }
 
 /** 初次設定：同意條款、暱稱、性別。只能做一次，由資料庫函式 complete_onboarding 檢查 */
-export async function completeOnboarding(nickname: string, gender: "male" | "female"): Promise<Result> {
+export async function completeOnboarding(nickname: string, gender: Gender): Promise<Result> {
   const nick = nickname.trim();
   if (nick.length < 1 || nick.length > 12) return { ok: false, reason: "暱稱需為 1–12 個字" };
   const supabase = getSupabase();
@@ -131,7 +138,12 @@ function set(next: AuthState) {
 
 async function loadProfile() {
   const r = await getMyProfile();
-  set(r.ok && r.profile ? { status: "signedIn", profile: r.profile } : { status: "signedOut" });
+  if (!r.ok || !r.profile) return set({ status: "signedOut" });
+  const p = r.profile;
+  // 還沒接 Supabase 的頁面用假資料，把真實登入者放進假資料裡當作「我」（第 2 階段整合後移除）
+  if (p.termsAcceptedAt && p.gender)
+    syncMe({ email: p.email, nickname: p.nickname ?? "", gender: p.gender, termsAcceptedAt: p.termsAcceptedAt, isAdmin: p.isAdmin });
+  set({ status: "signedIn", profile: p });
 }
 
 function start() {

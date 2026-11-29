@@ -64,7 +64,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `src/app/layout.tsx`、`src/app/globals.css`、`src/app/(app)/layout.tsx` | A |
 | `src/app/login/`、`src/app/onboarding/` | A |
 | `src/components/ui.tsx`、`src/components/DemoBanner.tsx`、`src/lib/format.ts` | A |
-| `src/proxy.ts`、`src/lib/supabase/`、`src/lib/data/types.ts`、`src/lib/data/auth.ts` | A |
+| `src/proxy.ts`、`src/lib/supabase/`、`src/lib/data/types.ts`、`src/lib/data/auth.ts`、`src/lib/data/hooks.ts`、`src/lib/data/mock-views.ts`、`src/lib/store.ts`、`src/mock/` | A |
 | `supabase/migrations/*_a_*.sql`、`supabase/seed.sql`、`.env.example` | A |
 | `src/app/(app)/page.tsx`、`src/app/(app)/trips/new/` | B |
 | `src/app/(app)/trips/[id]/page.tsx`、`src/app/(app)/trips/[id]/TripDetail.tsx` | B |
@@ -107,6 +107,8 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 
 - Next.js（App Router）＋ TypeScript。這是 Next.js 16，和舊版不同，寫程式前先看 `AGENTS.md` 的提醒。
 - **頁面不可以直接呼叫 Supabase**，一律透過 `src/lib/data/<模組>.ts` 的函式；這樣資料來源換掉時，頁面不用改。
+- 頁面讀資料用 `useData(() => 函式(...), [依賴])`（`src/lib/data/hooks.ts`）；資料函式寫入成功後呼叫 `emitDataChanged()`，畫面會自動重新讀取。
+- 把自己的模組改成 Supabase 時，**函式名稱、參數與回傳的資料形狀（`types.ts`）不要改**；「我」相關的欄位（`isMe`、`myRole`、`isMine`…）在資料函式裡用目前登入者算好。
 - 共用型別放 `src/lib/data/types.ts`，不要在各處重複定義。
 - 資料函式回傳格式統一為 `{ ok: true, ... }` 或 `{ ok: false, reason: "中文原因" }`，頁面用 `toast` 顯示 `reason`。
 - 不要使用 `any`；不要留下 `console.log`。

@@ -1,4 +1,4 @@
-import { PICKUPS, type PickupId, type TripStatus, type MemberStatus } from "@/mock/data";
+import { PICKUPS, type PickupId, type TripStatus, type MemberStatus } from "@/lib/data/types";
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 

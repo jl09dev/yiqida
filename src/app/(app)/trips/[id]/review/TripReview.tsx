@@ -4,12 +4,13 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button, Card, Chip, Empty, Splash, TopBar, cx, inputClass, toast } from "@/components/ui";
 import { MEMBER_STATUS, pickupShort, tripTime } from "@/lib/format";
-import { isActiveMember, nicknameOf, reviewTargets, submitRating, submitReport, useDemo, useNow } from "@/lib/store";
-import { LOW_SCORE_REASONS, ME, REPORT_CATEGORIES } from "@/mock/data";
+import { useData, useNow } from "@/lib/data/hooks";
+import { listMyReports, reviewTargets, submitRating, submitReport } from "@/lib/data/reviews";
+import { getTrip } from "@/lib/data/trips";
+import { LOW_SCORE_REASONS, REPORT_CATEGORIES } from "@/lib/data/types";
 
 export default function TripReview() {
   const { id } = useParams<{ id: string }>();
-  const s = useDemo();
   const now = useNow();
   const [scores, setScores] = useState<Record<string, number>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -18,10 +19,14 @@ export default function TripReview() {
   const [category, setCategory] = useState("");
   const [desc, setDesc] = useState("");
   const [reportError, setReportError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const tripData = useData(() => getTrip(id), [id]);
+  const targetData = useData(() => reviewTargets(id), [id]);
+  const reportData = useData(() => listMyReports(id), [id]);
 
-  if (!s || !now) return <Splash />;
-  const trip = s.trips.find((t) => t.id === id);
-  if (!trip || !isActiveMember(s, trip.id) || trip.status !== "completed") {
+  if (!now || !tripData.data || !targetData.data || !reportData.data) return <Splash />;
+  const trip = tripData.data.trip;
+  if (!trip || trip.myStatus === null || trip.myStatus === "left" || trip.status !== "completed") {
     return (
       <>
         <TopBar title="互評與回報" back="/me" />
@@ -32,21 +37,26 @@ export default function TripReview() {
     );
   }
 
-  const targets = reviewTargets(s, trip.id);
-  const rated = (uid: string) => s.ratings.find((r) => r.tripId === trip.id && r.raterId === ME && r.rateeId === uid);
-  const todo = targets.filter((m) => !rated(m.userId));
-  const myReports = s.reports.filter((r) => r.tripId === trip.id && r.reporterId === ME);
+  const tripId = trip.id;
+  const targets = targetData.data.targets;
+  const todo = targets.filter((m) => !m.myRating);
+  const myReports = reportData.data.reports;
 
-  function submitAll() {
+  async function submitAll() {
     for (const m of todo) {
       const sc = scores[m.userId];
-      if (!sc) return setError(`請幫 ${nicknameOf(s!, m.userId)} 評分`);
-      if (sc < 2 && !reasons[m.userId]) return setError(`給 ${nicknameOf(s!, m.userId)} 低於 2 分，請選擇原因`);
+      if (!sc) return setError(`請幫 ${m.nickname} 評分`);
+      if (sc < 2 && !reasons[m.userId]) return setError(`給 ${m.nickname} 低於 2 分，請選擇原因`);
     }
+    setBusy(true);
     for (const m of todo) {
-      const r = submitRating(trip!.id, m.userId, scores[m.userId], reasons[m.userId] ?? null);
-      if (!r.ok) return setError(r.reason);
+      const r = await submitRating(tripId, m.userId, scores[m.userId], reasons[m.userId] ?? null);
+      if (!r.ok) {
+        setBusy(false);
+        return setError(r.reason);
+      }
     }
+    setBusy(false);
     setError("");
     toast("互評已送出，謝謝！");
   }
@@ -63,13 +73,13 @@ export default function TripReview() {
           <h2 className="font-semibold">幫同行者評分</h2>
           {targets.length === 0 && <Empty>這趟沒有其他同行者</Empty>}
           {targets.map((m) => {
-            const done = rated(m.userId);
+            const done = m.myRating;
             const sc = done?.score ?? scores[m.userId] ?? 0;
             return (
               <Card key={m.userId}>
                 <div className="flex items-center gap-3">
                   <div className="flex-1">
-                    <div className="font-medium">{nicknameOf(s, m.userId)}</div>
+                    <div className="font-medium">{m.nickname}</div>
                     <div className="text-xs text-muted">
                       {m.role === "host" ? "主揪" : "成員"} · {MEMBER_STATUS[m.status]}
                     </div>
@@ -112,7 +122,7 @@ export default function TripReview() {
           })}
           {error && <p className="text-sm font-medium text-ink">{error}</p>}
           {todo.length > 0 && (
-            <Button block onClick={submitAll}>
+            <Button block disabled={busy} onClick={submitAll}>
               送出評分
             </Button>
           )}
@@ -128,7 +138,7 @@ export default function TripReview() {
                 <option value="">整趟行程（不針對特定人）</option>
                 {targets.map((m) => (
                   <option key={m.userId} value={m.userId}>
-                    {nicknameOf(s, m.userId)}
+                    {m.nickname}
                   </option>
                 ))}
               </select>
@@ -148,8 +158,11 @@ export default function TripReview() {
             <Button
               variant="secondary"
               block
-              onClick={() => {
-                const r = submitReport(trip.id, reportTarget || null, category, desc);
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                const r = await submitReport(tripId, reportTarget || null, category, desc);
+                setBusy(false);
                 if (!r.ok) return setReportError(r.reason);
                 setReportError("");
                 setCategory("");

@@ -5,8 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Button, VerifiedBadge, toast } from "@/components/ui";
 import { TRIP_STATUS, dayDiff, fullDate, pickupLabel, pickupShort, tripTime } from "@/lib/format";
-import { activeMembers, getMe, getProfile, isActiveMember, joinTrip, nicknameOf, type DemoState } from "@/lib/store";
-import { ME, PICKUPS, type Trip } from "@/mock/data";
+import { joinTrip } from "@/lib/data/trips";
+import { PICKUPS, type TripView } from "@/lib/data/types";
+
+/** 我是否在團內（未退出） */
+export function isInTrip(trip: TripView) {
+  return trip.myStatus !== null && trip.myStatus !== "left";
+}
 
 /** 一組行程列的外框 */
 export function TripList({ children }: { children: ReactNode }) {
@@ -15,7 +20,6 @@ export function TripList({ children }: { children: ReactNode }) {
 
 /** 行程小標：目的地為主，時間與上車點為輔 */
 export function TripRow({
-  s,
   trip,
   now,
   href,
@@ -23,20 +27,19 @@ export function TripRow({
   showStatus,
   note,
 }: {
-  s: DemoState;
-  trip: Trip;
+  trip: TripView;
   now: number;
   href?: string;
   onClick?: () => void;
   showStatus?: boolean;
   note?: string;
 }) {
-  const count = activeMembers(s, trip.id).length;
-  const mine = isActiveMember(s, trip.id);
+  const count = trip.memberCount;
+  const mine = isInTrip(trip);
   const tags = [
     showStatus && TRIP_STATUS[trip.status].label,
     note,
-    !note && mine && (trip.hostId === ME ? "我是主揪" : "已加入"),
+    !note && mine && (trip.myRole === "host" ? "我是主揪" : "已加入"),
     !showStatus && trip.status === "recruiting" && count >= trip.maxMembers && "已滿",
     trip.genderPref === "same" && "限同性別",
   ].filter(Boolean);
@@ -70,9 +73,8 @@ export function TripRow({
 }
 
 /** 一個團的完整資訊（彈窗與明細頁共用） */
-export function TripInfo({ s, trip, now }: { s: DemoState; trip: Trip; now: number }) {
-  const host = getProfile(s, trip.hostId);
-  const members = activeMembers(s, trip.id);
+export function TripInfo({ trip, now }: { trip: TripView; now: number }) {
+  const members = trip.members;
   const hint = PICKUPS.find((p) => p.id === trip.pickup)?.hint;
   return (
     <div>
@@ -89,7 +91,7 @@ export function TripInfo({ s, trip, now }: { s: DemoState; trip: Trip; now: numb
         </Item>
         <Item label="下車">{trip.destination}</Item>
         <Item label="主揪">
-          <span className="mr-2">{host?.nickname}</span>
+          <span className="mr-2">{trip.host.nickname}</span>
           <VerifiedBadge />
         </Item>
         <Item label="人數">
@@ -97,7 +99,7 @@ export function TripInfo({ s, trip, now }: { s: DemoState; trip: Trip; now: numb
             {members.length} / {trip.maxMembers} 人
           </span>
           <span className="ml-2 text-sm text-muted">
-            {members.map((m) => (m.userId === ME ? "你" : nicknameOf(s, m.userId))).join("、")}
+            {members.map((m) => (m.isMe ? "你" : m.nickname)).join("、")}
           </span>
         </Item>
         <Item label="條件">{trip.genderPref === "same" ? "限同性別" : "不限性別"}</Item>
@@ -109,11 +111,10 @@ export function TripInfo({ s, trip, now }: { s: DemoState; trip: Trip; now: numb
 }
 
 /** 地圖小卡用的精簡版：幾行字放完一個團的所有資訊 */
-export function TripBrief({ s, trip, now }: { s: DemoState; trip: Trip; now: number }) {
-  const host = getProfile(s, trip.hostId);
-  const members = activeMembers(s, trip.id);
+export function TripBrief({ trip, now }: { trip: TripView; now: number }) {
+  const members = trip.members;
   const hint = PICKUPS.find((p) => p.id === trip.pickup)?.hint;
-  const others = members.filter((m) => m.userId !== trip.hostId).map((m) => (m.userId === ME ? "你" : nicknameOf(s, m.userId)));
+  const others = members.filter((m) => m.role !== "host").map((m) => (m.isMe ? "你" : m.nickname));
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -131,7 +132,7 @@ export function TripBrief({ s, trip, now }: { s: DemoState; trip: Trip; now: num
       <div className="mt-2 space-y-1 text-sm text-muted">
         <p className="flex flex-wrap items-center gap-x-2">
           <span>
-            主揪 <span className="text-ink">{trip.hostId === ME ? "你" : host?.nickname}</span>
+            主揪 <span className="text-ink">{trip.myRole === "host" ? "你" : trip.host.nickname}</span>
           </span>
           <VerifiedBadge />
         </p>
@@ -154,13 +155,12 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** 加入按鈕：已在團內則改為進入聊天室 */
-export function JoinAction({ s, trip, now }: { s: DemoState; trip: Trip; now: number }) {
+export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  const me = getMe(s);
-  const host = getProfile(s, trip.hostId);
+  const [busy, setBusy] = useState(false);
 
-  if (isActiveMember(s, trip.id)) {
+  if (isInTrip(trip)) {
     return (
       <Link href={`/trips/${trip.id}/chat`} className="flex h-11 w-full items-center justify-center rounded-xl bg-brand font-medium text-white">
         進入團內聊天室
@@ -171,17 +171,19 @@ export function JoinAction({ s, trip, now }: { s: DemoState; trip: Trip; now: nu
   let blocked = "";
   if (trip.status !== "recruiting") blocked = "這個團已停止招募";
   else if (new Date(trip.departAt).getTime() <= now) blocked = "出發時間已過";
-  else if (activeMembers(s, trip.id).length >= trip.maxMembers) blocked = "名額已滿";
-  else if (trip.genderPref === "same" && host?.gender !== me?.gender) blocked = "這個團限同性別";
+  else if (trip.memberCount >= trip.maxMembers) blocked = "名額已滿";
+  else if (!trip.meetsGenderPref) blocked = "這個團限同性別";
 
   return (
     <div>
       {error && <p className="mb-2 text-sm font-medium">加入失敗：{error}</p>}
       <Button
         block
-        disabled={!!blocked}
-        onClick={() => {
-          const r = joinTrip(trip.id);
+        disabled={!!blocked || busy}
+        onClick={async () => {
+          setBusy(true);
+          const r = await joinTrip(trip.id);
+          setBusy(false);
           if (!r.ok) return setError(r.reason);
           toast("加入成功");
           router.push(`/trips/${trip.id}/chat`);

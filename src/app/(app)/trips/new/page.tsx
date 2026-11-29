@@ -5,24 +5,25 @@ import { useState } from "react";
 import { MapPicker } from "@/components/MapPicker";
 import { Button, Chip, Field, Splash, TopBar, cx, inputClass, toast } from "@/components/ui";
 import { toLocalInput } from "@/lib/format";
-import { createTrip, useDemo, useNow } from "@/lib/store";
-import { DESTINATION_QUICK, MAX_ADVANCE_DAYS, PICKUPS, placeOf, type GenderPref, type PickupId } from "@/mock/data";
+import { useNow } from "@/lib/data/hooks";
+import { createTrip } from "@/lib/data/trips";
+import { DESTINATION_QUICK, MAX_ADVANCE_DAYS, PICKUPS, placeOf, type Coord, type GenderPref, type PickupId } from "@/lib/data/types";
 
 export default function NewTripPage() {
-  const s = useDemo();
   const now = useNow();
   const router = useRouter();
   const [pickup, setPickup] = useState<PickupId>("zq10");
   const [destination, setDestination] = useState("");
-  const [destCoord, setDestCoord] = useState<[number, number] | null>(null);
+  const [destCoord, setDestCoord] = useState<Coord | null>(null);
   const [pinnedByHand, setPinnedByHand] = useState(false);
   const [departAt, setDepartAt] = useState("");
   const [maxMembers, setMaxMembers] = useState(4);
   const [genderPref, setGenderPref] = useState<GenderPref>("any");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  if (!s || !now) return <Splash />;
+  if (!now) return <Splash />;
 
   const defaultTime = toLocalInput(Math.ceil((now + 3600_000) / 600_000) * 600_000);
   const time = departAt || defaultTime;
@@ -43,9 +44,11 @@ export default function NewTripPage() {
       <TopBar title="開團" back="/" />
       <form
         className="space-y-6 px-4 pt-4 pb-6"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          const r = createTrip({ pickup, destination, destCoord, departAt: time, maxMembers, genderPref, note });
+          setBusy(true);
+          const r = await createTrip({ pickup, destination, destCoord, departAt: time, maxMembers, genderPref, note });
+          setBusy(false);
           if (!r.ok) return setError(r.reason);
           toast("開團成功，你是這團的主揪");
           router.replace(`/trips/${r.id}/chat`);
@@ -140,7 +143,7 @@ export default function NewTripPage() {
         <p className="text-xs leading-relaxed text-muted">費用預設 AA 分攤。一起搭不叫車、不代收代付，請在聊天室講好由誰叫車與怎麼付款。</p>
 
         {error && <p className="text-sm font-medium">{error}</p>}
-        <Button type="submit" block>
+        <Button type="submit" block disabled={busy}>
           建立行程
         </Button>
       </form>
