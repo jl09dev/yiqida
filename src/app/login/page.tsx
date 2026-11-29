@@ -3,29 +3,43 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Splash, inputClass } from "@/components/ui";
-import { NCCU_EMAIL, getDemoSnapshot, getMe, login, useDemo } from "@/lib/store";
+import { NCCU_EMAIL, useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+
+/** 把 Supabase 回傳的錯誤轉成看得懂的中文 */
+function explain(error: { message: string; status?: number; code?: string }, stage: "send" | "verify") {
+  const msg = error.message ?? "";
+  if (msg.includes("nccu.edu.tw") || msg.includes("政大信箱")) return "只接受政大信箱（@nccu.edu.tw 結尾）";
+  if (error.status === 429 || error.code?.includes("rate_limit")) return "操作太頻繁，請稍等一下再試";
+  if (stage === "verify") return "驗證碼錯誤或已過期，請確認後再試，或重寄一次";
+  return `寄送失敗，請稍後再試（${msg}）`;
+}
 
 export default function LoginPage() {
-  const s = useDemo();
+  const auth = useAuth();
   const router = useRouter();
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => () => {
-    if (timer.current) clearInterval(timer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearInterval(timer.current);
+    },
+    [],
+  );
 
-  // 已登入就直接進首頁
-  const alreadyIn = !!s?.loggedIn && !!(s && getMe(s)?.termsAcceptedAt);
+  // 已登入：依是否完成初次設定決定去哪一頁
+  const next = auth.status === "signedIn" ? (auth.profile.terms_accepted_at ? "/" : "/onboarding") : null;
   useEffect(() => {
-    if (alreadyIn) router.replace("/");
-  }, [alreadyIn, router]);
+    if (next) router.replace(next);
+  }, [next, router]);
 
-  if (!s || alreadyIn) return <Splash />;
+  if (auth.status === "loading" || next) return <Splash />;
 
   function startCooldown() {
     setCooldown(60);
@@ -38,28 +52,30 @@ export default function LoginPage() {
     }, 1000);
   }
 
-  function sendCode(e?: React.FormEvent) {
+  async function sendCode(e?: React.FormEvent) {
     e?.preventDefault();
-    const v = email.trim();
-    if (!NCCU_EMAIL.test(v)) {
-      setError("只接受政大信箱（@nccu.edu.tw 結尾）");
-      return;
-    }
+    const v = email.trim().toLowerCase();
+    if (!NCCU_EMAIL.test(v)) return setError("只接受政大信箱（@nccu.edu.tw 結尾）");
+    if (!supabase) return setError("尚未設定 Supabase 金鑰，暫時無法寄送驗證碼");
     setError("");
+    setBusy(true);
+    const { error: err } = await supabase.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });
+    setBusy(false);
+    if (err) return setError(explain(err, "send"));
     setStep("code");
     startCooldown();
   }
 
-  function verify(e: React.FormEvent) {
+  async function verify(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(code)) {
-      setError("請輸入 6 位數驗證碼");
-      return;
-    }
-    login(email);
-    // login() 會同步更新資料，直接讀最新狀態決定下一頁
-    const me = getMe(getDemoSnapshot());
-    router.replace(me?.termsAcceptedAt ? "/" : "/onboarding");
+    if (!/^\d{6}$/.test(code)) return setError("請輸入 6 位數驗證碼");
+    if (!supabase) return;
+    setError("");
+    setBusy(true);
+    const { error: err } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code, type: "email" });
+    setBusy(false);
+    if (err) setError(explain(err, "verify"));
+    // 成功後登入狀態會更新，上面的 effect 會自動導頁
   }
 
   return (
@@ -88,9 +104,9 @@ export default function LoginPage() {
               autoFocus
             />
           </label>
-          {error && <p className="text-sm font-medium text-ink">{error}</p>}
-          <Button type="submit" block disabled={!email.trim()}>
-            寄送驗證碼
+          {error && <p className="text-sm font-medium">{error}</p>}
+          <Button type="submit" block disabled={!email.trim() || busy}>
+            {busy ? "寄送中…" : "寄送驗證碼"}
           </Button>
           <p className="text-xs leading-relaxed text-muted">我們會寄 6 位數驗證碼到你的政大信箱，只用來確認你是政大信箱的擁有者。</p>
         </form>
@@ -98,7 +114,7 @@ export default function LoginPage() {
         <form onSubmit={verify} className="space-y-4" noValidate>
           <div>
             <p className="text-sm text-muted">驗證碼已寄到</p>
-            <p className="font-medium break-all">{email.trim()}</p>
+            <p className="font-medium break-all">{email.trim().toLowerCase()}</p>
           </div>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">6 位數驗證碼</span>
@@ -116,10 +132,9 @@ export default function LoginPage() {
               autoFocus
             />
           </label>
-          <p className="rounded-lg bg-zinc-100 px-3 py-2 text-xs font-medium text-ink">Demo：輸入任意 6 位數字即可通過</p>
-          {error && <p className="text-sm font-medium text-ink">{error}</p>}
-          <Button type="submit" block disabled={code.length !== 6}>
-            登入
+          {error && <p className="text-sm font-medium">{error}</p>}
+          <Button type="submit" block disabled={code.length !== 6 || busy}>
+            {busy ? "驗證中…" : "登入"}
           </Button>
           <div className="flex items-center justify-between text-sm">
             <button
@@ -133,7 +148,7 @@ export default function LoginPage() {
             >
               ← 換一個信箱
             </button>
-            <button type="button" className="text-brand disabled:text-muted" disabled={cooldown > 0} onClick={() => sendCode()}>
+            <button type="button" className="font-medium disabled:font-normal disabled:text-muted" disabled={cooldown > 0 || busy} onClick={() => sendCode()}>
               {cooldown > 0 ? `${cooldown} 秒後可重寄` : "重寄驗證碼"}
             </button>
           </div>

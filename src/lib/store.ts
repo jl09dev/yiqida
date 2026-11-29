@@ -396,3 +396,12 @@ export function resolveReport(reportId: string, decision: string): Result {
 }
 
 export type { Trip };
+
+/** 把真實登入者（Supabase 的 profile）放進假資料，讓其餘尚未接後端的頁面可以運作 */
+export function syncMe(p: { email: string; nickname: string; gender: Gender; termsAcceptedAt: string; isAdmin: boolean }) {
+  update((s) => ({
+    ...s,
+    loggedIn: true,
+    profiles: [...s.profiles.filter((x) => x.id !== ME), { id: ME, ...p }],
+  }));
+}
