@@ -45,6 +45,25 @@ export async function verifyOtp(email: string, code: string): Promise<Result> {
   // 成功後 onAuthStateChange 會觸發，useAuth() 會自動更新
 }
 
+/**
+ * 開發測試用的密碼登入：只有 .env.local 設定 NEXT_PUBLIC_DEV_LOGIN=true 時可用（正式網站不設定）。
+ * 測試帳號在 dev 專案後台建立，或由 supabase/seed.sql 建立；一般使用者都是驗證碼登入，沒有密碼。
+ */
+export const DEV_LOGIN_ENABLED = process.env.NEXT_PUBLIC_DEV_LOGIN === "true";
+
+export async function devSignInWithPassword(email: string, password: string): Promise<Result> {
+  if (!DEV_LOGIN_ENABLED) return { ok: false, reason: "測試帳號登入只在開發環境開放" };
+  const v = normalize(email);
+  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: NCCU_EMAIL_HINT };
+  if (!password) return { ok: false, reason: "請輸入密碼" };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  const { error } = await supabase.auth.signInWithPassword({ email: v, password });
+  if (!error) return { ok: true };
+  if (error.status === 429) return { ok: false, reason: "操作太頻繁，請稍等一下再試" };
+  return { ok: false, reason: "信箱或密碼錯誤（測試帳號要先在 dev 專案建立）" };
+}
+
 export async function signOut(): Promise<Result> {
   const supabase = getSupabase();
   if (!supabase) return { ok: true };
