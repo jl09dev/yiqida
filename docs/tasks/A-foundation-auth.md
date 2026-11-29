@@ -10,7 +10,7 @@
 
 ### 1. Supabase 連線
 - 安裝 Supabase 官方套件，建立 `src/lib/supabase/` 內的瀏覽器端與伺服器端連線工具（依目前 Next.js 16 與 Supabase 官方文件的做法）。
-- `.env.example` 列出需要的變數名稱（例如 `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`），不寫值。
+- `.env.example` 列出需要的變數名稱（`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`；Supabase 已把 anon key 改名為 publishable key），不寫值。
 
 ### 2. 資料表與權限（`supabase/migrations/<時間>_a_schema.sql`）
 - 依規格「資料表設計」建立 7 張表：`profiles`、`trips`、`trip_members`、`messages`、`ratings`、`credit_events`、`reports`。

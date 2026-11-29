@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { TripList, TripRow } from "@/components/Trip";
 import { Empty, Splash, VerifiedBadge, cx } from "@/components/ui";
-import { getMe, logout, myMembership, pendingReviewTrips, useDemo, useNow } from "@/lib/store";
+import { signOut } from "@/lib/data/auth";
+import { getMe, myMembership, pendingReviewTrips, useDemo, useNow } from "@/lib/store";
 
 export default function MyTripsPage() {
   const s = useDemo();
@@ -98,8 +99,8 @@ export default function MyTripsPage() {
           </div>
           <button
             className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-muted"
-            onClick={() => {
-              logout();
+            onClick={async () => {
+              await signOut();
               router.replace("/login");
             }}
           >
