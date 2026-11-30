@@ -23,9 +23,17 @@ export default function HomePage() {
   const [openId, setOpenId] = useState<string | null>(null);
   // 地圖檢視不套用目的地關鍵字（搜尋框只在列表檢視出現）
   const keyword = view === "list" ? dest : "";
-  const { data } = useData(() => listOpenTrips({ day, pickup, destination: keyword }), [day, pickup, keyword]);
+  const { data, error, loading, reload } = useData(() => listOpenTrips({ day, pickup, destination: keyword }), [day, pickup, keyword]);
 
-  if (!now || !data) return <Splash />;
+  if (!now || (loading && !data)) return <Splash />;
+  if (!data) {
+    return (
+      <div className="space-y-3 p-4">
+        <Empty>{error ?? "目前無法讀取行程"}</Empty>
+        <button className="w-full rounded-xl border border-line bg-white py-2.5 text-sm" onClick={reload}>重新載入</button>
+      </div>
+    );
+  }
   const trips = data.trips;
 
   // 依下車座標分組，同一個地點的團共用一個圓點
