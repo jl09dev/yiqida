@@ -72,10 +72,12 @@ async function loadTripViews(rows: TripRow[]): Promise<Result<{ trips: TripView[
   const { data: memberData, error: memberError } = await supabase
     .from("trip_members")
     .select("trip_id,user_id,role,status")
-    .in("trip_id", tripIds)
-    .neq("status", "left");
+    .in("trip_id", tripIds);
   if (memberError) return { ok: false, reason: READ_FAILED };
-  const members = (memberData ?? []) as MemberRow[];
+  const allMembers = (memberData ?? []) as MemberRow[];
+  // 我的紀錄要包含「已退出」；成員列表與人數則不含已退出的人。
+  const myRows = new Map(allMembers.filter((member) => member.user_id === userId).map((member) => [member.trip_id, member]));
+  const members = allMembers.filter((member) => member.status !== "left");
   const userIds = [...new Set([...rows.map((trip) => trip.host_id), ...members.map((member) => member.user_id)])];
   const { data: nameData, error: nameError } = await supabase.from("profile_names").select("id,nickname").in("id", userIds);
   if (nameError) return { ok: false, reason: READ_FAILED };
@@ -100,7 +102,7 @@ async function loadTripViews(rows: TripRow[]): Promise<Result<{ trips: TripView[
     ok: true,
     trips: rows.map((row) => {
       const tripMembers = membersByTrip.get(row.id) ?? [];
-      const mine = tripMembers.find((member) => member.isMe);
+      const mine = myRows.get(row.id);
       const host = tripMembers.find((member) => member.role === "host");
       return {
         id: row.id,
@@ -147,6 +149,8 @@ export async function getTrip(id: string): Promise<Result<{ trip: TripView | nul
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const { data, error } = await supabase.from("trips").select("*").eq("id", id).maybeSingle();
+  // 22P02：網址的 id 不是有效的 uuid，視為找不到行程。
+  if (error?.code === "22P02") return { ok: true, trip: null };
   if (error) return { ok: false, reason: READ_FAILED };
   if (!data) return { ok: true, trip: null };
   const result = await loadTripViews([data as TripRow]);
@@ -195,7 +199,11 @@ export async function joinTrip(id: string): Promise<Result> {
     const { data, error } = await supabase.rpc("join_trip", { p_trip_id: id });
     if (error) return { ok: false, reason: explain(error) };
     const result = data as RpcResponse | null;
-    if (!result?.ok) return { ok: false, reason: result?.reason ?? "加入失敗，請稍後再試" };
+    if (!result?.ok) {
+      // 被拒絕代表畫面資料可能過時（例如剛好滿團），重新讀取讓人數與按鈕更新。
+      emitDataChanged();
+      return { ok: false, reason: result?.reason ?? "加入失敗，請稍後再試" };
+    }
     emitDataChanged();
     return { ok: true };
   } catch {

@@ -94,6 +94,14 @@ begin
     return jsonb_build_object('ok', false, 'reason', '請先登入再加入');
   end if;
 
+  if not exists (
+    select 1 from public.profiles p
+    where p.id = v_user_id and p.terms_accepted_at is not null
+      and p.nickname is not null and p.gender is not null
+  ) then
+    return jsonb_build_object('ok', false, 'reason', '請先完成初次設定');
+  end if;
+
   select t.* into v_trip
   from public.trips t
   where t.id = p_trip_id
