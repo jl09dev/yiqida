@@ -1,69 +1,163 @@
 "use client";
 
-/**
- * 互評、回報、我的行程（擁有者：D）。
- * 目前內容呼叫假資料；D 要把每個函式改成 Supabase，函式名稱、參數、回傳格式不要改。
- * 寫入成功後記得呼叫 emitDataChanged()，畫面才會更新。
- */
-
-import * as demo from "@/lib/store";
-import { ME } from "@/mock/data";
+import { getSupabase } from "@/lib/supabase/client";
+import { getMyProfile } from "./auth";
 import { emitDataChanged } from "./hooks";
-import { snapshot, toTripView } from "./mock-views";
-import type { MyReport, Result, ReviewTarget, TripView } from "./types";
+import type { MemberView, MyReport, Result, ReviewTarget, TripView } from "./types";
 
-/** 我參加過的所有行程（含已退出），新的在前；myStatus 可分辨進行中或歷史 */
+type MembershipRow = {
+  trip_id: string;
+  user_id: string;
+  role: MemberView["role"];
+  status: MemberView["status"];
+};
+
+type TripRow = {
+  id: string;
+  host_id: string;
+  pickup: TripView["pickup"];
+  destination: string;
+  dest_lat: number;
+  dest_lng: number;
+  depart_at: string;
+  max_members: number;
+  gender_pref: TripView["genderPref"];
+  note: string;
+  status: TripView["status"];
+  created_at: string;
+};
+
+const tripColumns = "id,host_id,pickup,destination,dest_lat,dest_lng,depart_at,max_members,gender_pref,note,status,created_at";
+const memberColumns = "trip_id,user_id,role,status";
+const signInRequired = { ok: false, reason: "請先登入" } as const;
+
 export async function listMyTrips(): Promise<Result<{ trips: TripView[] }>> {
-  const s = snapshot();
-  const trips = s.trips
-    .filter((t) => demo.myMembership(s, t.id))
-    .sort((a, b) => b.departAt.localeCompare(a.departAt))
-    .map((t) => toTripView(s, t));
-  return { ok: true, trips };
+  const db = getSupabase();
+  const auth = await getMyProfile();
+  if (!auth.ok) return auth;
+  if (!db || !auth.profile) return signInRequired;
+  const me = auth.profile;
+  const mine = await db.from("trip_members").select(memberColumns)
+    .eq("user_id", me.id).returns<MembershipRow[]>();
+  if (mine.error) return { ok: false, reason: "讀取行程成員失敗" };
+  if (!mine.data.length) return { ok: true, trips: [] };
+
+  const tripIds = mine.data.map((row) => row.trip_id);
+  const [trips, members] = await Promise.all([
+    db.from("trips").select(tripColumns).in("id", tripIds).order("depart_at", { ascending: false }).returns<TripRow[]>(),
+    db.from("trip_members").select(memberColumns).in("trip_id", tripIds).neq("status", "left").returns<MembershipRow[]>(),
+  ]);
+  if (trips.error || members.error) return { ok: false, reason: "讀取我的行程失敗" };
+
+  const ids = [...new Set([...trips.data.map((row) => row.host_id), ...members.data.map((row) => row.user_id)])];
+  const names = ids.length ? await db.from("profile_names").select("id,nickname").in("id", ids) : null;
+  if (names?.error) return { ok: false, reason: "讀取同行者暱稱失敗" };
+  const nickname = new Map<string, string>(names?.data?.map((row) => [row.id, row.nickname || "（未設定）"]));
+  return {
+    ok: true,
+    trips: trips.data.map((trip): TripView => {
+      const membership = mine.data.find((row) => row.trip_id === trip.id);
+      const group = members.data.filter((row) => row.trip_id === trip.id);
+      return {
+        id: trip.id,
+        pickup: trip.pickup,
+        destination: trip.destination,
+        destCoord: [trip.dest_lat, trip.dest_lng],
+        departAt: trip.depart_at,
+        maxMembers: trip.max_members,
+        genderPref: trip.gender_pref,
+        note: trip.note,
+        status: trip.status,
+        createdAt: trip.created_at,
+        host: { id: trip.host_id, nickname: nickname.get(trip.host_id) ?? "（未設定）" },
+        memberCount: group.length,
+        members: group.map((row) => ({
+          userId: row.user_id,
+          nickname: nickname.get(row.user_id) ?? "（未設定）",
+          role: row.role,
+          status: row.status,
+          isMe: row.user_id === me.id,
+        })),
+        myRole: membership?.role ?? null,
+        myStatus: membership?.status ?? null,
+        meetsGenderPref: trip.gender_pref === "any" || membership?.status !== "left",
+      };
+    }),
+  };
 }
 
-/** 已完成、但還有同行者沒評的行程 */
 export async function pendingReviewTrips(): Promise<Result<{ trips: TripView[] }>> {
-  const s = snapshot();
-  return { ok: true, trips: demo.pendingReviewTrips(s).map((t) => toTripView(s, t)) };
+  const mine = await listMyTrips();
+  if (!mine.ok) return mine;
+  const completed = mine.trips.filter((trip) => trip.status === "completed" && trip.myStatus !== "left");
+  if (!completed.length) return { ok: true, trips: [] };
+
+  const db = getSupabase();
+  const { userId } = completed[0].members.find((member) => member.isMe) ?? {};
+  if (!db || !userId) return signInRequired;
+  const { data, error } = await db.from("ratings").select("trip_id,ratee_id")
+    .eq("rater_id", userId).in("trip_id", completed.map((trip) => trip.id));
+  if (error) return { ok: false, reason: "讀取待互評行程失敗" };
+  const rated = new Set(data.map((row) => `${row.trip_id}:${row.ratee_id}`));
+  return {
+    ok: true,
+    trips: completed.filter((trip) =>
+      trip.members.some((member) => !member.isMe && !rated.has(`${trip.id}:${member.userId}`))),
+  };
 }
 
-/** 這趟可以評分的同行者（不含自己），附上我已給的評分 */
 export async function reviewTargets(tripId: string): Promise<Result<{ targets: ReviewTarget[] }>> {
-  const s = snapshot();
-  const targets = demo.reviewTargets(s, tripId).map((m) => {
-    const r = s.ratings.find((x) => x.tripId === tripId && x.raterId === ME && x.rateeId === m.userId);
-    return {
-      userId: m.userId,
-      nickname: demo.nicknameOf(s, m.userId),
-      role: m.role,
-      status: m.status,
-      myRating: r ? { score: r.score, reason: r.reason } : null,
-    };
-  });
-  return { ok: true, targets };
+  const mine = await listMyTrips();
+  if (!mine.ok) return mine;
+  const trip = mine.trips.find((row) => row.id === tripId);
+  if (!trip || trip.status !== "completed" || trip.myStatus === "left") return { ok: true, targets: [] };
+  const userId = trip.members.find((member) => member.isMe)?.userId;
+  const db = getSupabase();
+  if (!db || !userId) return signInRequired;
+  const { data, error } = await db.from("ratings").select("ratee_id,score,reason")
+    .eq("trip_id", tripId).eq("rater_id", userId);
+  if (error) return { ok: false, reason: "讀取評分失敗" };
+  const ratings = new Map(data.map((row) => [row.ratee_id, { score: row.score, reason: row.reason }]));
+  return {
+    ok: true,
+    targets: trip.members.filter((member) => !member.isMe).map((member) => ({
+      userId: member.userId,
+      nickname: member.nickname,
+      role: member.role,
+      status: member.status,
+      myRating: ratings.get(member.userId) ?? null,
+    })),
+  };
 }
 
-/** 評分 1–5；低於 2 分必須有原因 */
+async function writeReview(name: "submit_rating" | "submit_report", params: Record<string, string | number | null>): Promise<Result> {
+  const db = getSupabase();
+  if (!db) return signInRequired;
+  const { data: raw, error } = await db.rpc(name, params);
+  const data = raw as Result | null;
+  if (error || !data) return { ok: false, reason: "送出失敗，請稍後再試" };
+  if (data.ok) emitDataChanged();
+  return data;
+}
+
 export async function submitRating(tripId: string, rateeId: string, score: number, reason: string | null): Promise<Result> {
-  const r = demo.submitRating(tripId, rateeId, score, reason);
-  if (!r.ok) return r;
-  emitDataChanged();
-  return { ok: true };
+  return writeReview("submit_rating", { p_trip_id: tripId, p_ratee_id: rateeId, p_score: score, p_reason: reason });
 }
 
-/** 問題回報；reportedId 為 null 代表針對整趟行程 */
 export async function submitReport(tripId: string, reportedId: string | null, category: string, description: string): Promise<Result> {
-  const r = demo.submitReport(tripId, reportedId, category, description);
-  if (!r.ok) return r;
-  emitDataChanged();
-  return { ok: true };
+  return writeReview("submit_report", {
+    p_trip_id: tripId, p_reported_id: reportedId, p_category: category, p_description: description.trim(),
+  });
 }
 
-/** 我在這趟送出的回報與處理結果 */
 export async function listMyReports(tripId: string): Promise<Result<{ reports: MyReport[] }>> {
-  const reports = snapshot()
-    .reports.filter((r) => r.tripId === tripId && r.reporterId === ME)
-    .map((r) => ({ id: r.id, category: r.category, status: r.status, decision: r.decision }));
-  return { ok: true, reports };
+  const db = getSupabase();
+  const auth = await getMyProfile();
+  if (!auth.ok) return auth;
+  if (!db || !auth.profile) return signInRequired;
+  const { data, error } = await db.from("reports").select("id,category,status")
+    .eq("reporter_id", auth.profile.id).eq("trip_id", tripId).order("created_at", { ascending: false })
+    .returns<Omit<MyReport, "decision">[]>();
+  if (error) return { ok: false, reason: "讀取我的回報失敗" };
+  return { ok: true, reports: data.map((row) => ({ ...row, decision: null })) };
 }

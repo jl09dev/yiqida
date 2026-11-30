@@ -17,6 +17,8 @@ export default function MyTripsPage() {
   const mineData = useData(() => listMyTrips(), []);
   const pendingData = useData(() => pendingReviewTrips(), []);
 
+  const loadError = mineData.error ?? pendingData.error;
+  if (loadError) return <div className="p-4"><Empty>{loadError}</Empty></div>;
   if (!now || auth.status !== "signedIn" || !mineData.data || !pendingData.data) return <Splash />;
   const me = auth.profile;
 
