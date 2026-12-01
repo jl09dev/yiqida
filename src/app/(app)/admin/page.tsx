@@ -23,6 +23,8 @@ export default function AdminPage() {
       </div>
     );
 
+  const loadError = reportData.error ?? statsData.error;
+  if (loadError) return <div className="p-4"><Empty>{loadError}</Empty></div>;
   if (!reportData.data || !statsData.data) return <Splash />;
 
   const stats = statsData.data.stats;

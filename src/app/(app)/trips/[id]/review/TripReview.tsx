@@ -5,8 +5,7 @@ import { useState } from "react";
 import { Button, Card, Chip, Empty, Splash, TopBar, cx, inputClass, toast } from "@/components/ui";
 import { MEMBER_STATUS, pickupShort, tripTime } from "@/lib/format";
 import { useData, useNow } from "@/lib/data/hooks";
-import { listMyReports, reviewTargets, submitRating, submitReport } from "@/lib/data/reviews";
-import { getTrip } from "@/lib/data/trips";
+import { listMyReports, listMyTrips, reviewTargets, submitRating, submitReport } from "@/lib/data/reviews";
 import { LOW_SCORE_REASONS, REPORT_CATEGORIES } from "@/lib/data/types";
 
 export default function TripReview() {
@@ -20,12 +19,14 @@ export default function TripReview() {
   const [desc, setDesc] = useState("");
   const [reportError, setReportError] = useState("");
   const [busy, setBusy] = useState(false);
-  const tripData = useData(() => getTrip(id), [id]);
+  const tripData = useData(() => listMyTrips(), []);
   const targetData = useData(() => reviewTargets(id), [id]);
   const reportData = useData(() => listMyReports(id), [id]);
 
+  const loadError = tripData.error ?? targetData.error ?? reportData.error;
+  if (loadError) return <div className="p-4"><Empty>{loadError}</Empty></div>;
   if (!now || !tripData.data || !targetData.data || !reportData.data) return <Splash />;
-  const trip = tripData.data.trip;
+  const trip = tripData.data.trips.find((trip) => trip.id === id);
   if (!trip || trip.myStatus === null || trip.myStatus === "left" || trip.status !== "completed") {
     return (
       <>
@@ -39,6 +40,7 @@ export default function TripReview() {
 
   const tripId = trip.id;
   const targets = targetData.data.targets;
+  const reportTargets = trip.members.filter((member) => !member.isMe);
   const todo = targets.filter((m) => !m.myRating);
   const myReports = reportData.data.reports;
 
@@ -71,7 +73,7 @@ export default function TripReview() {
 
         <section className="space-y-3">
           <h2 className="font-semibold">幫同行者評分</h2>
-          {targets.length === 0 && <Empty>這趟沒有其他同行者</Empty>}
+          {trip.myStatus === "no_show" ? <Empty>未到場的成員無法評分</Empty> : targets.length === 0 && <Empty>這趟沒有其他同行者</Empty>}
           {targets.map((m) => {
             const done = m.myRating;
             const sc = done?.score ?? scores[m.userId] ?? 0;
@@ -136,7 +138,7 @@ export default function TripReview() {
               <span className="mb-1.5 block text-sm font-medium">回報對象</span>
               <select className={inputClass} value={reportTarget} onChange={(e) => setReportTarget(e.target.value)}>
                 <option value="">整趟行程（不針對特定人）</option>
-                {targets.map((m) => (
+                {reportTargets.map((m) => (
                   <option key={m.userId} value={m.userId}>
                     {m.nickname}
                   </option>
@@ -183,7 +185,6 @@ export default function TripReview() {
                     <span>{r.category}</span>
                     <span className={r.status === "resolved" ? "font-medium text-ink" : "font-medium text-ink"}>{r.status === "resolved" ? "已處理" : "處理中"}</span>
                   </div>
-                  {r.decision && <p className="mt-1 text-xs text-muted">管理者：{r.decision}</p>}
                 </div>
               ))}
             </div>
