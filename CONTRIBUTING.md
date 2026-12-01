@@ -25,7 +25,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | C | 團內聊天與行程狀態：聊天室、停止招募、出發、完成、取消、退出 | 黃允樂 | YunLeHuang-111 |
 | D | 互評、回報、我的行程、管理後台、條款與隱私權頁 | 簡妤安 | 114306051-prog |
 
-各自的詳細工作在 `docs/tasks/`：
+各自的詳細工作在 `docs/tasks/`（第二輪看 `round2-*.md`）：
 `A-foundation-auth.md`、`B-trips.md`、`C-chat-status.md`、`D-reviews-admin.md`。
 
 ---
@@ -37,6 +37,9 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | 第 0 階段：地基 | A | 資料表與權限（RLS）、共用型別、Supabase 連線、資料存取層、測試資料、登入 | 立即開始 |
 | 第 1 階段：功能 | B、C、D 同時進行 | 各自把負責的頁面從假資料改成真資料 | 地基 PR 合併進 `main` 後 |
 | 第 2 階段：整合 | A 主導，全員測試 | 合併、部署、跑完整流程、修錯 | B、C、D 都合併後 |
+| 第二輪 第 0 步 | A | 資料庫變更（申請狀態、到場、路線、平均評分、上車點座標）、規格與隱私權文字 | 立即開始 |
+| 第二輪 第 1 步 | B、C、D 同時進行 | 見 `docs/tasks/round2-*.md` | 第二輪第 0 步合併後 |
+| 第二輪 第 2 步 | 全員 | 整合、第二次實測 | B、C、D 都合併後 |
 
 **第 0 階段完成前，B、C、D 不要開始寫程式**，可以先讀規格、在 demo 上熟悉自己的頁面。
 
@@ -75,6 +78,8 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `src/app/(app)/trips/[id]/review/`、`src/app/(app)/me/`、`src/app/(app)/admin/` | D |
 | `src/app/terms/`、`src/app/privacy/` | D |
 | `src/lib/data/reviews.ts`、`src/lib/data/admin.ts`、`supabase/migrations/*_d_*.sql` | D |
+| `src/lib/data/ratings.ts`（平均評分，第二輪） | A |
+| `src/app/(app)/trips/[id]/ride/`、`src/lib/data/ride.ts`（小車車與路線，第二輪） | D |
 
 規則：
 
