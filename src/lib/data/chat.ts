@@ -179,7 +179,8 @@ export function subscribeMessages(tripId: string, onMessage: (m: MessageView) =>
       )
       .subscribe((status) => {
         if (stopped) return;
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") emitDataChanged();
+        // 補回初次讀取與訂閱建立之間（或斷線重連期間）送出的訊息。
+        if (status === "SUBSCRIBED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT") emitDataChanged();
       });
   });
 

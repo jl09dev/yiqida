@@ -76,7 +76,7 @@ export default function TripChat() {
 
   const isHost = trip.myRole === "host";
   const members = trip.members;
-  const others = members.filter((m) => !m.isMe);
+  const others = members.filter((m) => m.userId !== trip.host.id && m.role !== "host" && m.status === "joined");
 
   async function run(fn: () => Promise<Result>, ok: string) {
     const r = await fn();
