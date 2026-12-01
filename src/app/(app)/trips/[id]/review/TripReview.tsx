@@ -40,6 +40,7 @@ export default function TripReview() {
 
   const tripId = trip.id;
   const targets = targetData.data.targets;
+  const reportTargets = trip.members.filter((member) => !member.isMe);
   const todo = targets.filter((m) => !m.myRating);
   const myReports = reportData.data.reports;
 
@@ -72,7 +73,7 @@ export default function TripReview() {
 
         <section className="space-y-3">
           <h2 className="font-semibold">幫同行者評分</h2>
-          {targets.length === 0 && <Empty>這趟沒有其他同行者</Empty>}
+          {trip.myStatus === "no_show" ? <Empty>未到場的成員無法評分</Empty> : targets.length === 0 && <Empty>這趟沒有其他同行者</Empty>}
           {targets.map((m) => {
             const done = m.myRating;
             const sc = done?.score ?? scores[m.userId] ?? 0;
@@ -137,7 +138,7 @@ export default function TripReview() {
               <span className="mb-1.5 block text-sm font-medium">回報對象</span>
               <select className={inputClass} value={reportTarget} onChange={(e) => setReportTarget(e.target.value)}>
                 <option value="">整趟行程（不針對特定人）</option>
-                {targets.map((m) => (
+                {reportTargets.map((m) => (
                   <option key={m.userId} value={m.userId}>
                     {m.nickname}
                   </option>

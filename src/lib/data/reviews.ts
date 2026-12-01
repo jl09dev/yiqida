@@ -86,10 +86,14 @@ export async function listMyTrips(): Promise<Result<{ trips: TripView[] }>> {
   };
 }
 
+function canRateTrip(trip: TripView) {
+  return trip.myStatus === "joined" || trip.myStatus === "completed";
+}
+
 export async function pendingReviewTrips(): Promise<Result<{ trips: TripView[] }>> {
   const mine = await listMyTrips();
   if (!mine.ok) return mine;
-  const completed = mine.trips.filter((trip) => trip.status === "completed" && trip.myStatus !== "left");
+  const completed = mine.trips.filter((trip) => trip.status === "completed" && canRateTrip(trip));
   if (!completed.length) return { ok: true, trips: [] };
 
   const db = getSupabase();
@@ -110,7 +114,7 @@ export async function reviewTargets(tripId: string): Promise<Result<{ targets: R
   const mine = await listMyTrips();
   if (!mine.ok) return mine;
   const trip = mine.trips.find((row) => row.id === tripId);
-  if (!trip || trip.status !== "completed" || trip.myStatus === "left") return { ok: true, targets: [] };
+  if (!trip || trip.status !== "completed" || !canRateTrip(trip)) return { ok: true, targets: [] };
   const userId = trip.members.find((member) => member.isMe)?.userId;
   const db = getSupabase();
   if (!db || !userId) return signInRequired;
