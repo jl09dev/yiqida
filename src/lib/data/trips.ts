@@ -1,56 +1,212 @@
 "use client";
 
-/**
- * 找團與開團（擁有者：B）。
- * 目前內容呼叫假資料；B 要把每個函式改成 Supabase，函式名稱、參數、回傳格式不要改。
- * 寫入成功後記得呼叫 emitDataChanged()，畫面才會更新。
- */
+/** 找團與開團（擁有者：B）。所有寫入由 B 的資料庫函式執行。 */
 
-import * as demo from "@/lib/store";
 import { dayDiff } from "@/lib/format";
+import { getSupabase } from "@/lib/supabase/client";
 import { emitDataChanged } from "./hooks";
-import { memberViews, snapshot, toTripView } from "./mock-views";
 import type { MemberView, NewTripInput, Result, TripFilters, TripView } from "./types";
 
-/** 招募中、尚未出發的團，依出發時間排序 */
+const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，請檢查 .env.local";
+const READ_FAILED = "讀取行程失敗，請稍後再試";
+
+interface TripRow {
+  id: string;
+  host_id: string;
+  pickup: TripView["pickup"];
+  destination: string;
+  dest_lat: number;
+  dest_lng: number;
+  depart_at: string;
+  max_members: number;
+  gender_pref: TripView["genderPref"];
+  note: string;
+  status: TripView["status"];
+  created_at: string;
+}
+
+interface MemberRow {
+  trip_id: string;
+  user_id: string;
+  role: MemberView["role"];
+  status: MemberView["status"];
+}
+
+interface NameRow {
+  id: string;
+  nickname: string | null;
+}
+
+interface GenderMatchRow {
+  trip_id: string;
+  meets_gender_pref: boolean;
+}
+
+interface RpcResponse {
+  ok?: boolean;
+  id?: string;
+  reason?: string;
+}
+
+function explain(error: { code?: string; message?: string }) {
+  if (error.code === "42501" || error.message?.includes("not_authenticated")) return "請先登入再操作";
+  if (error.message?.includes("create_trip") || error.message?.includes("join_trip")) return "資料庫尚未套用最新 migration，請先執行 B 的 migration";
+  return error.message?.match(/名額已滿|已停止招募|出發時間已過|限同性別|不能加入自己建立的團|行程不存在|無法開團|請先完成初次設定/)?.[0] ?? "操作失敗，請稍後再試";
+}
+
+async function currentUser() {
+  const supabase = getSupabase();
+  if (!supabase) return { supabase: null, userId: null };
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) return { supabase, userId: null };
+  return { supabase, userId: data.user.id };
+}
+
+async function loadTripViews(rows: TripRow[]): Promise<Result<{ trips: TripView[] }>> {
+  if (rows.length === 0) return { ok: true, trips: [] };
+  const { supabase, userId } = await currentUser();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  if (!userId) return { ok: false, reason: "請先登入再查看行程" };
+
+  const tripIds = rows.map((trip) => trip.id);
+  const { data: memberData, error: memberError } = await supabase
+    .from("trip_members")
+    .select("trip_id,user_id,role,status")
+    .in("trip_id", tripIds);
+  if (memberError) return { ok: false, reason: READ_FAILED };
+  const allMembers = (memberData ?? []) as MemberRow[];
+  // 我的紀錄要包含「已退出」；成員列表與人數則不含已退出的人。
+  const myRows = new Map(allMembers.filter((member) => member.user_id === userId).map((member) => [member.trip_id, member]));
+  const members = allMembers.filter((member) => member.status !== "left");
+  const userIds = [...new Set([...rows.map((trip) => trip.host_id), ...members.map((member) => member.user_id)])];
+  const { data: nameData, error: nameError } = await supabase.from("profile_names").select("id,nickname").in("id", userIds);
+  if (nameError) return { ok: false, reason: READ_FAILED };
+  const { data: genderData, error: genderError } = await supabase.rpc("trip_gender_matches", { p_trip_ids: tripIds });
+  if (genderError) return { ok: false, reason: READ_FAILED };
+  const names = new Map(((nameData ?? []) as NameRow[]).map((profile) => [profile.id, profile.nickname || "（未設定）"]));
+  const genderMatches = new Map(((genderData ?? []) as GenderMatchRow[]).map((match) => [match.trip_id, match.meets_gender_pref]));
+  const membersByTrip = new Map<string, MemberView[]>();
+  for (const member of members) {
+    const tripMembers = membersByTrip.get(member.trip_id) ?? [];
+    tripMembers.push({
+      userId: member.user_id,
+      nickname: names.get(member.user_id) ?? "（未設定）",
+      role: member.role,
+      status: member.status,
+      isMe: member.user_id === userId,
+    });
+    membersByTrip.set(member.trip_id, tripMembers);
+  }
+
+  return {
+    ok: true,
+    trips: rows.map((row) => {
+      const tripMembers = membersByTrip.get(row.id) ?? [];
+      const mine = myRows.get(row.id);
+      const host = tripMembers.find((member) => member.role === "host");
+      return {
+        id: row.id,
+        pickup: row.pickup,
+        destination: row.destination,
+        destCoord: [row.dest_lat, row.dest_lng] as [number, number],
+        departAt: row.depart_at,
+        maxMembers: row.max_members,
+        genderPref: row.gender_pref,
+        note: row.note,
+        status: row.status,
+        createdAt: row.created_at,
+        host: { id: row.host_id, nickname: names.get(row.host_id) ?? host?.nickname ?? "（未設定）" },
+        memberCount: tripMembers.length,
+        members: tripMembers,
+        myRole: mine?.role ?? null,
+        myStatus: mine?.status ?? null,
+        // 資料庫只回傳條件是否符合，不暴露其他人的性別。
+        meetsGenderPref: genderMatches.get(row.id) ?? false,
+      };
+    }),
+  };
+}
+
+/** 招募中、尚未出發的團，依出發時間排序；日期使用使用者所在時區計算。 */
 export async function listOpenTrips(filters: TripFilters = {}): Promise<Result<{ trips: TripView[] }>> {
-  const s = snapshot();
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const now = Date.now();
+  let query = supabase.from("trips").select("*").eq("status", "recruiting").gt("depart_at", new Date(now).toISOString());
+  if (filters.pickup && filters.pickup !== "all") query = query.eq("pickup", filters.pickup);
+  const { data, error } = await query.order("depart_at", { ascending: true });
+  if (error) return { ok: false, reason: READ_FAILED };
   const keyword = filters.destination?.trim() ?? "";
-  const trips = s.trips
-    .filter((t) => t.status === "recruiting" && new Date(t.departAt).getTime() > now)
-    .filter((t) => filters.day === undefined || filters.day === "all" || dayDiff(t.departAt, now) === filters.day)
-    .filter((t) => !filters.pickup || filters.pickup === "all" || t.pickup === filters.pickup)
-    .filter((t) => !keyword || t.destination.includes(keyword))
-    .sort((a, b) => a.departAt.localeCompare(b.departAt))
-    .map((t) => toTripView(s, t));
-  return { ok: true, trips };
+  const rows = ((data ?? []) as TripRow[]).filter((trip) => {
+    if (filters.day !== undefined && filters.day !== "all" && dayDiff(trip.depart_at, now) !== filters.day) return false;
+    return !keyword || trip.destination.includes(keyword);
+  });
+  return loadTripViews(rows);
 }
 
-/** 單一行程；看不到或不存在時 trip 為 null */
+/** 單一行程；看不到或不存在時 trip 為 null。 */
 export async function getTrip(id: string): Promise<Result<{ trip: TripView | null }>> {
-  const s = snapshot();
-  const t = s.trips.find((x) => x.id === id);
-  return { ok: true, trip: t ? toTripView(s, t) : null };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  const { data, error } = await supabase.from("trips").select("*").eq("id", id).maybeSingle();
+  // 22P02：網址的 id 不是有效的 uuid，視為找不到行程。
+  if (error?.code === "22P02") return { ok: true, trip: null };
+  if (error) return { ok: false, reason: READ_FAILED };
+  if (!data) return { ok: true, trip: null };
+  const result = await loadTripViews([data as TripRow]);
+  return result.ok ? { ok: true, trip: result.trips[0] ?? null } : result;
 }
 
-/** 行程的成員（未退出，含主揪） */
+/** 行程的成員（未退出，含主揪）。 */
 export async function getTripMembers(id: string): Promise<Result<{ members: MemberView[] }>> {
-  return { ok: true, members: memberViews(snapshot(), id) };
+  const result = await getTrip(id);
+  return result.ok ? { ok: true, members: result.trip?.members ?? [] } : result;
 }
 
-/** 開團，成功回傳新行程 id。正式版由資料庫函式 create_trip 檢查並建立 */
+/** 開團，成功回傳新行程 id；規則由資料庫 create_trip 再檢查。 */
 export async function createTrip(input: NewTripInput): Promise<Result<{ id: string }>> {
-  const r = demo.createTrip(input);
-  if (!r.ok) return r;
-  emitDataChanged();
-  return { ok: true, id: r.id ?? "" };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  if (!input.destination.trim()) return { ok: false, reason: "請輸入目的地" };
+  if (!input.destCoord) return { ok: false, reason: "請在地圖上設定下車位置" };
+  if (!Number.isFinite(new Date(input.departAt).getTime())) return { ok: false, reason: "請選擇有效的出發時間" };
+  try {
+    const { data, error } = await supabase.rpc("create_trip", {
+      p_pickup: input.pickup,
+      p_destination: input.destination.trim(),
+      p_dest_lat: input.destCoord[0],
+      p_dest_lng: input.destCoord[1],
+      p_depart_at: new Date(input.departAt).toISOString(),
+      p_max_members: input.maxMembers,
+      p_gender_pref: input.genderPref,
+      p_note: input.note.trim(),
+    });
+    if (error) return { ok: false, reason: explain(error) };
+    const result = data as RpcResponse | null;
+    if (!result?.ok || !result.id) return { ok: false, reason: result?.reason ?? "開團失敗，請稍後再試" };
+    emitDataChanged();
+    return { ok: true, id: result.id };
+  } catch {
+    return { ok: false, reason: "連線失敗，請檢查網路後再試" };
+  }
 }
 
-/** 加團。正式版呼叫資料庫函式 join_trip（鎖定行程列並檢查狀態、時間、容量、性別、重複） */
+/** 加團。資料庫函式在同一交易中鎖定行程列並檢查所有加入條件。 */
 export async function joinTrip(id: string): Promise<Result> {
-  const r = demo.joinTrip(id);
-  if (!r.ok) return r;
-  emitDataChanged();
-  return { ok: true };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  try {
+    const { data, error } = await supabase.rpc("join_trip", { p_trip_id: id });
+    if (error) return { ok: false, reason: explain(error) };
+    const result = data as RpcResponse | null;
+    if (!result?.ok) {
+      // 被拒絕代表畫面資料可能過時（例如剛好滿團），重新讀取讓人數與按鈕更新。
+      emitDataChanged();
+      return { ok: false, reason: result?.reason ?? "加入失敗，請稍後再試" };
+    }
+    emitDataChanged();
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "連線失敗，請檢查網路後再試" };
+  }
 }

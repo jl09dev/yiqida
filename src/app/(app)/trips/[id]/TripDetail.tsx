@@ -9,9 +9,20 @@ import { getTrip } from "@/lib/data/trips";
 export default function TripDetail() {
   const { id } = useParams<{ id: string }>();
   const now = useNow();
-  const { data } = useData(() => getTrip(id), [id]);
+  const { data, error, loading, reload } = useData(() => getTrip(id), [id]);
 
-  if (!now || !data) return <Splash />;
+  if (!now || (loading && !data)) return <Splash />;
+  if (!data) {
+    return (
+      <div className="flex flex-col">
+        <TopBar title="行程明細" back="/" />
+        <div className="space-y-3 p-4">
+          <Empty>{error ?? "目前無法讀取行程"}</Empty>
+          <button className="w-full rounded-xl border border-line bg-white py-2.5 text-sm" onClick={reload}>重新載入</button>
+        </div>
+      </div>
+    );
+  }
   const trip = data.trip;
 
   return (
