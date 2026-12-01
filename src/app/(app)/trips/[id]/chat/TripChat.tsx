@@ -24,8 +24,18 @@ export default function TripChat() {
   const tripData = useData(() => getTrip(id), [id]);
   const history = useData(() => listMessages(id), [id]);
   // 進入聊天室後收到的新訊息（正式版來自 Realtime）
-  const [live, setLive] = useState<MessageView[]>([]);
-  useEffect(() => subscribeMessages(id, (m) => setLive((l) => [...l, m])), [id]);
+  const [liveState, setLiveState] = useState<{ tripId: string; messages: MessageView[] }>({ tripId: id, messages: [] });
+  const live = liveState.tripId === id ? liveState.messages : [];
+  useEffect(
+    () =>
+      subscribeMessages(id, (m) =>
+        setLiveState((current) => ({
+          tripId: id,
+          messages: [...(current.tripId === id ? current.messages : []), m],
+        })),
+      ),
+    [id],
+  );
 
   const seen = new Set<string>();
   const messages = [...(history.data?.messages ?? []), ...live].filter((m) => !seen.has(m.id) && !!seen.add(m.id));
@@ -33,8 +43,20 @@ export default function TripChat() {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
 
-  if (!now || !tripData.data || !history.data) return <Splash />;
-  const trip = tripData.data.trip;
+  if (!now || tripData.loading || history.loading) return <Splash />;
+  const loadError = tripData.error ?? history.error;
+  if (loadError) {
+    return (
+      <>
+        <TopBar title="團內聊天室" back="/" />
+        <div className="p-4">
+          <Empty>{loadError}</Empty>
+        </div>
+      </>
+    );
+  }
+
+  const trip = tripData.data?.trip;
   if (!trip || trip.myStatus === null || trip.myStatus === "left") {
     return (
       <>
@@ -54,7 +76,7 @@ export default function TripChat() {
 
   const isHost = trip.myRole === "host";
   const members = trip.members;
-  const others = members.filter((m) => !m.isMe);
+  const others = members.filter((m) => m.userId !== trip.host.id && m.role !== "host" && m.status === "joined");
 
   async function run(fn: () => Promise<Result>, ok: string) {
     const r = await fn();
