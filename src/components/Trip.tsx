@@ -1,16 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Button, VerifiedBadge, toast } from "@/components/ui";
 import { TRIP_STATUS, dayDiff, fullDate, pickupLabel, pickupShort, tripTime } from "@/lib/format";
-import { joinTrip } from "@/lib/data/trips";
-import { PICKUPS, type TripView } from "@/lib/data/types";
+import { useData } from "@/lib/data/hooks";
+import { getRatingSummaries } from "@/lib/data/ratings";
+import { joinTrip, withdrawApplication } from "@/lib/data/trips";
+import { PICKUPS, type RatingSummary, type TripView } from "@/lib/data/types";
 
-/** 我是否在團內（未退出） */
+/** 我是否在團內（已加入、已完成、未到場；申請中與被拒絕都不算） */
 export function isInTrip(trip: TripView) {
-  return trip.myStatus !== null && trip.myStatus !== "left";
+  return trip.myStatus === "joined" || trip.myStatus === "completed" || trip.myStatus === "no_show";
+}
+
+/** 讀取多人的平均評分；只拿得到彙總，看不到單筆評分與評分者 */
+export function useRatings(userIds: string[]) {
+  const key = [...new Set(userIds)].sort().join(",");
+  const { data } = useData(() => getRatingSummaries(key ? key.split(",") : []), [key]);
+  return new Map<string, RatingSummary>((data?.summaries ?? []).map((s) => [s.userId, s]));
+}
+
+/** 「4.6 ★・12 次」或「尚無評分」；還在讀取時為空字串 */
+export function ratingText(summary: RatingSummary | undefined) {
+  if (!summary) return "";
+  if (summary.avgScore === null || summary.ratingCount < 1) return "尚無評分";
+  return `${summary.avgScore.toFixed(1)} ★・${summary.ratingCount} 次`;
+}
+
+function Rating({ summary }: { summary: RatingSummary | undefined }) {
+  const text = ratingText(summary);
+  return text ? <span className="text-xs whitespace-nowrap text-muted tabular-nums">{text}</span> : null;
 }
 
 /** 一組行程列的外框 */
@@ -26,6 +47,7 @@ export function TripRow({
   onClick,
   showStatus,
   note,
+  hostRating,
 }: {
   trip: TripView;
   now: number;
@@ -33,13 +55,17 @@ export function TripRow({
   onClick?: () => void;
   showStatus?: boolean;
   note?: string;
+  /** 主揪平均評分；傳入時在第二行顯示 */
+  hostRating?: RatingSummary;
 }) {
   const count = trip.memberCount;
   const mine = isInTrip(trip);
+  const hostText = ratingText(hostRating);
   const tags = [
     showStatus && TRIP_STATUS[trip.status].label,
     note,
     !note && mine && (trip.myRole === "host" ? "我是主揪" : "已加入"),
+    !note && trip.myStatus === "pending" && "申請中",
     !showStatus && trip.status === "recruiting" && count >= trip.maxMembers && "已滿",
     trip.genderPref === "same" && "限同性別",
   ].filter(Boolean);
@@ -51,6 +77,11 @@ export function TripRow({
         <div className="mt-0.5 truncate text-sm text-muted">
           {tripTime(trip.departAt, now)} · {pickupShort(trip.pickup)}上車
         </div>
+        {hostText && (
+          <div className="mt-0.5 truncate text-xs text-muted">
+            主揪 {trip.host.nickname} · {hostText}
+          </div>
+        )}
       </div>
       <div className="shrink-0 text-right">
         <div className="text-[15px] font-medium tabular-nums">
@@ -76,6 +107,8 @@ export function TripRow({
 export function TripInfo({ trip, now }: { trip: TripView; now: number }) {
   const members = trip.members;
   const hint = PICKUPS.find((p) => p.id === trip.pickup)?.hint;
+  const ratings = useRatings([trip.host.id, ...members.map((m) => m.userId)]);
+  const others = members.filter((m) => m.userId !== trip.host.id);
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -91,16 +124,26 @@ export function TripInfo({ trip, now }: { trip: TripView; now: number }) {
         </Item>
         <Item label="下車">{trip.destination}</Item>
         <Item label="主揪">
-          <span className="mr-2">{trip.host.nickname}</span>
-          <VerifiedBadge />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{trip.myRole === "host" ? "你" : trip.host.nickname}</span>
+            <VerifiedBadge />
+            <Rating summary={ratings.get(trip.host.id)} />
+          </div>
         </Item>
         <Item label="人數">
           <span className="tabular-nums">
             {members.length} / {trip.maxMembers} 人
           </span>
-          <span className="ml-2 text-sm text-muted">
-            {members.map((m) => (m.isMe ? "你" : m.nickname)).join("、")}
-          </span>
+          {others.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-sm">
+              {others.map((m) => (
+                <li key={m.userId} className="flex items-center justify-between gap-2">
+                  <span className="truncate">{m.isMe ? "你" : m.nickname}</span>
+                  <Rating summary={ratings.get(m.userId)} />
+                </li>
+              ))}
+            </ul>
+          )}
         </Item>
         <Item label="條件">{trip.genderPref === "same" ? "限同性別" : "不限性別"}</Item>
         <Item label="費用">AA 分攤，平台不代收代付</Item>
@@ -115,6 +158,7 @@ export function TripBrief({ trip, now }: { trip: TripView; now: number }) {
   const members = trip.members;
   const hint = PICKUPS.find((p) => p.id === trip.pickup)?.hint;
   const others = members.filter((m) => m.role !== "host").map((m) => (m.isMe ? "你" : m.nickname));
+  const ratings = useRatings([trip.host.id]);
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -135,6 +179,7 @@ export function TripBrief({ trip, now }: { trip: TripView; now: number }) {
             主揪 <span className="text-ink">{trip.myRole === "host" ? "你" : trip.host.nickname}</span>
           </span>
           <VerifiedBadge />
+          <Rating summary={ratings.get(trip.host.id)} />
         </p>
         <p>
           {others.length > 0 ? `同行 ${others.join("、")}` : "還沒有其他成員"} · {trip.genderPref === "same" ? "限同性別" : "不限性別"} · 費用 AA，平台不代收
@@ -154,17 +199,56 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** 加入按鈕：已在團內則改為進入聊天室 */
+/** 申請按鈕：已在團內改為進入聊天室；申請中可撤回；被拒絕顯示結果 */
 export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
-  const router = useRouter();
+  const pathname = usePathname();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   if (isInTrip(trip)) {
     return (
-      <Link href={`/trips/${trip.id}/chat`} className="flex h-11 w-full items-center justify-center rounded-xl bg-brand font-medium text-white">
-        進入團內聊天室
-      </Link>
+      <div className="space-y-2">
+        <Link href={`/trips/${trip.id}/chat`} className="flex h-11 w-full items-center justify-center rounded-xl bg-brand font-medium text-white">
+          進入團內聊天室
+        </Link>
+        {trip.myRole === "host" && trip.status === "recruiting" && pathname !== `/trips/${trip.id}` && (
+          <Link href={`/trips/${trip.id}`} className="block text-center text-sm text-muted underline underline-offset-4">
+            查看申請者
+          </Link>
+        )}
+      </div>
+    );
+  }
+
+  const closed = trip.status !== "recruiting" || new Date(trip.departAt).getTime() <= now;
+
+  if (trip.myStatus === "rejected") {
+    return <p className="rounded-xl bg-zinc-100 py-3 text-center text-sm">主揪未同意這次申請</p>;
+  }
+
+  if (trip.myStatus === "pending") {
+    return (
+      <div className="space-y-2">
+        <p className="rounded-xl bg-zinc-100 py-3 text-center text-sm">
+          {closed ? "這個團已停止招募，申請未獲同意" : "已送出申請，等待主揪核准"}
+        </p>
+        {error && <p className="text-sm font-medium">撤回失敗：{error}</p>}
+        <Button
+          block
+          variant="secondary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            const r = await withdrawApplication(trip.id);
+            setBusy(false);
+            if (!r.ok) return setError(r.reason);
+            setError("");
+            toast("已撤回申請");
+          }}
+        >
+          撤回申請
+        </Button>
+      </div>
     );
   }
 
@@ -176,7 +260,7 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
 
   return (
     <div>
-      {error && <p className="mb-2 text-sm font-medium">加入失敗：{error}</p>}
+      {error && <p className="mb-2 text-sm font-medium">申請失敗：{error}</p>}
       <Button
         block
         disabled={!!blocked || busy}
@@ -185,11 +269,11 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
           const r = await joinTrip(trip.id);
           setBusy(false);
           if (!r.ok) return setError(r.reason);
-          toast("加入成功");
-          router.push(`/trips/${trip.id}/chat`);
+          setError("");
+          toast("已送出申請，等待主揪核准");
         }}
       >
-        {blocked || "加入這一團"}
+        {blocked || "申請加入"}
       </Button>
     </div>
   );

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { MapView, type MapMarker } from "@/components/MapView";
-import { JoinAction, TripBrief, TripInfo, TripList, TripRow } from "@/components/Trip";
-import { Chip, Empty, Sheet, Splash, inputClass } from "@/components/ui";
+import { JoinAction, TripBrief, TripInfo, TripList, TripRow, useRatings } from "@/components/Trip";
+import { Button, Chip, Empty, Sheet, Splash, inputClass } from "@/components/ui";
 import { dayLabel } from "@/lib/format";
 import { useData, useNow } from "@/lib/data/hooks";
 import { listOpenTrips } from "@/lib/data/trips";
@@ -24,13 +24,16 @@ export default function HomePage() {
   // 地圖檢視不套用目的地關鍵字（搜尋框只在列表檢視出現）
   const keyword = view === "list" ? dest : "";
   const { data, error, loading, reload } = useData(() => listOpenTrips({ day, pickup, destination: keyword }), [day, pickup, keyword]);
+  const hostRatings = useRatings((data?.trips ?? []).map((t) => t.host.id));
 
   if (!now || (loading && !data)) return <Splash />;
   if (!data) {
     return (
       <div className="space-y-3 p-4">
         <Empty>{error ?? "目前無法讀取行程"}</Empty>
-        <button className="w-full rounded-xl border border-line bg-white py-2.5 text-sm" onClick={reload}>重新載入</button>
+        <Button block variant="secondary" onClick={reload}>
+          重新載入
+        </Button>
       </div>
     );
   }
@@ -113,7 +116,7 @@ export default function HomePage() {
           ) : (
             <TripList>
               {trips.map((t) => (
-                <TripRow key={t.id} trip={t} now={now} onClick={() => setOpenId(t.id)} />
+                <TripRow key={t.id} trip={t} now={now} hostRating={hostRatings.get(t.host.id)} onClick={() => setOpenId(t.id)} />
               ))}
             </TripList>
           )}
@@ -197,7 +200,7 @@ export default function HomePage() {
                 </h2>
                 <TripList>
                   {group.trips.map((t) => (
-                    <TripRow key={t.id} trip={t} now={now} onClick={() => setOpenId(t.id)} />
+                    <TripRow key={t.id} trip={t} now={now} hostRating={hostRatings.get(t.host.id)} onClick={() => setOpenId(t.id)} />
                   ))}
                 </TripList>
               </div>
