@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Card, Chip, Empty, Splash, TopBar, cx, inputClass, toast } from "@/components/ui";
 import { MEMBER_STATUS, pickupShort, tripTime } from "@/lib/format";
 import { useData, useNow } from "@/lib/data/hooks";
-import { listMyReports, listMyTrips, reviewTargets, submitRating, submitReport } from "@/lib/data/reviews";
+import { isReviewTarget, listMyReports, listMyTrips, reviewTargets, submitRating, submitReport } from "@/lib/data/reviews";
 import { LOW_SCORE_REASONS, REPORT_CATEGORIES } from "@/lib/data/types";
 
 export default function TripReview() {
@@ -27,7 +27,7 @@ export default function TripReview() {
   if (loadError) return <div className="p-4"><Empty>{loadError}</Empty></div>;
   if (!now || !tripData.data || !targetData.data || !reportData.data) return <Splash />;
   const trip = tripData.data.trips.find((trip) => trip.id === id);
-  if (!trip || trip.myStatus === null || trip.myStatus === "left" || trip.status !== "completed") {
+  if (!trip || (trip.myStatus !== "joined" && trip.myStatus !== "completed" && trip.myStatus !== "no_show") || trip.status !== "completed") {
     return (
       <>
         <TopBar title="互評與回報" back="/me" />
@@ -40,7 +40,7 @@ export default function TripReview() {
 
   const tripId = trip.id;
   const targets = targetData.data.targets;
-  const reportTargets = trip.members.filter((member) => !member.isMe);
+  const reportTargets = trip.members.filter(isReviewTarget);
   const todo = targets.filter((m) => !m.myRating);
   const myReports = reportData.data.reports;
 
