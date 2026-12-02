@@ -53,6 +53,8 @@ export const TRIP_STATUS: Record<TripStatus, { label: string; tone: string }> = 
 };
 
 export const MEMBER_STATUS: Record<MemberStatus, string> = {
+  pending: "申請中",
+  rejected: "已拒絕",
   joined: "已加入",
   left: "已退出",
   completed: "搭乘完成",

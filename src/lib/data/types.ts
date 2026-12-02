@@ -13,7 +13,7 @@ export type Result<T extends object = object> = ({ ok: true } & T) | { ok: false
 export type Gender = "male" | "female";
 export type GenderPref = "any" | "same";
 export type TripStatus = "recruiting" | "closed" | "departed" | "completed" | "cancelled";
-export type MemberStatus = "joined" | "left" | "completed" | "no_show";
+export type MemberStatus = "pending" | "rejected" | "joined" | "left" | "completed" | "no_show";
 export type MemberRole = "host" | "member";
 export type PickupId = "zq10" | "main_gate" | "shanju";
 export type ReportStatus = "pending" | "resolved";
@@ -69,6 +69,9 @@ export interface MemberView {
   role: MemberRole;
   status: MemberStatus;
   isMe: boolean;
+  /** 舊版資料來源未載入時為 undefined；未到場為 null */
+  arrivedAt?: string | null;
+  arrivedBy?: ArrivalMethod | null;
 }
 
 export interface TripView {
@@ -172,4 +175,29 @@ export interface MyProfile {
   gender: Gender | null;
   termsAcceptedAt: string | null;
   isAdmin: boolean;
+}
+
+// ---- 第二輪共用資料 ----
+export type ArrivalMethod = "gps" | "host";
+
+export interface PickupLocation {
+  id: PickupId;
+  latitude: number;
+  longitude: number;
+}
+
+export interface RatingSummary {
+  userId: string;
+  /** 尚無評分時為 null */
+  avgScore: number | null;
+  ratingCount: number;
+}
+
+export interface TripRoutePoint {
+  /** bigint 以字串表示，避免前端精度流失 */
+  id: string;
+  tripId: string;
+  latitude: number;
+  longitude: number;
+  recordedAt: string;
 }

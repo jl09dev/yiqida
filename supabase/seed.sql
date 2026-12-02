@@ -21,6 +21,10 @@
 --   T5 已完成、待互評：正門 → 公館，昨天，阿哲主揪，小安完成、若晴未到場
 --   T6 已完成、已互評：山居 → 信義，6 天前，品妤主揪，小安、子翔完成，有一筆待處理回報
 --   T7 已取消：正門 → 西門，明天，柏宇主揪
+--   T8 第二輪申請：正門 → 公館，小安主揪，若晴 pending、品妤 rejected
+--   T9 第二輪等待到場：自十 → 公館，小安已到、阿哲未到
+--   T10 第二輪行程中：山居 → 信義，小安與子翔均到場，有路線點
+-- 注意：B 改版前的 UI 會把非 left 成員算進人數，T8 僅供資料庫權限驗收。
 -- =============================================================================
 
 begin;
@@ -164,5 +168,32 @@ insert into public.reports (trip_id, reporter_id, reported_id, category, descrip
   ('00000000-0000-4000-b000-000000000006', '00000000-0000-4000-a000-000000000006', null,
    '費用糾紛', '下車後對分攤金額有誤會，後來有講開。', 'resolved', '已聯繫雙方確認，屬誤會，不另處理。',
    '00000000-0000-4000-a000-000000000001', now() - interval '5 days', now() - interval '6 days');
+
+-- 第二輪專用案例；保留 T1–T7 的第一輪驗收資料。
+insert into public.trips (id, host_id, pickup, destination, dest_lat, dest_lng, depart_at, max_members, status)
+values
+  ('00000000-0000-4000-b000-000000000008', '00000000-0000-4000-a000-000000000001', 'main_gate', '公館', 25.0147, 121.5343, now() + interval '2 hours', 4, 'recruiting'),
+  ('00000000-0000-4000-b000-000000000009', '00000000-0000-4000-a000-000000000001', 'zq10', '公館', 25.0147, 121.5343, now() + interval '1 hour', 4, 'closed'),
+  ('00000000-0000-4000-b000-000000000010', '00000000-0000-4000-a000-000000000001', 'shanju', '信義', 25.0339, 121.5645, now() - interval '5 minutes', 4, 'departed');
+
+insert into public.trip_members (trip_id, user_id, role, status)
+select ('00000000-0000-4000-b000-' || lpad(v.trip::text, 12, '0'))::uuid,
+       ('00000000-0000-4000-a000-' || lpad(v.usr::text, 12, '0'))::uuid, v.role, v.status
+from (values
+  (8, 1, 'host', 'joined'), (8, 3, 'member', 'pending'), (8, 5, 'member', 'rejected'),
+  (9, 1, 'host', 'joined'), (9, 2, 'member', 'joined'),
+  (10, 1, 'host', 'joined'), (10, 6, 'member', 'joined')
+) as v(trip, usr, role, status);
+
+update public.trip_members set arrived_at = now() - interval '6 minutes', arrived_by = 'host'
+where (trip_id = '00000000-0000-4000-b000-000000000009' and role = 'host')
+   or trip_id = '00000000-0000-4000-b000-000000000010';
+
+insert into public.messages (trip_id, content) values
+  ('00000000-0000-4000-b000-000000000008', '申請者不可讀取這則團內訊息');
+insert into public.trip_route_points (trip_id, latitude, longitude, recorded_at) values
+  ('00000000-0000-4000-b000-000000000010', 24.979538, 121.570857, now() - interval '45 seconds'),
+  ('00000000-0000-4000-b000-000000000010', 24.980000, 121.571000, now() - interval '30 seconds'),
+  ('00000000-0000-4000-b000-000000000010', 24.980500, 121.571300, now() - interval '15 seconds');
 
 commit;

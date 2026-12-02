@@ -48,9 +48,18 @@ npm install
 | 1 | `supabase/migrations/20261117000000_a_profiles.sql` |
 | 2 | `supabase/migrations/20261129120000_a_schema.sql` |
 | 3 | `supabase/migrations/20261129130000_a_allow_g_nccu.sql` |
+| 4 | `supabase/migrations/20261130000000_b_trips.sql` |
+| 5 | `supabase/migrations/20261130130000_c_status.sql` |
+| 6 | `supabase/migrations/20261130200000_a_reports_hide_decision.sql` |
+| 7 | `supabase/migrations/20261130210000_d_reviews.sql` |
+| 8 | `supabase/migrations/20261201000000_c_exclude_host_no_show.sql` |
+| 9 | `supabase/migrations/20261201090000_d_no_show_rating.sql` |
+| 10 | `supabase/migrations/20261202010000_a_round2_members_arrival.sql` |
+| 11 | `supabase/migrations/20261202010100_a_round2_route_points.sql` |
+| 12 | `supabase/migrations/20261202010200_a_round2_rating_summaries.sql` |
 | 最後 | `supabase/seed.sql`（測試資料） |
 
-完成後到左側 **Table Editor**，應該看到 `profiles`、`trips`、`trip_members`、`messages`、`ratings`、`credit_events`、`reports` 七張表，而且有資料。
+完成後到左側 **Table Editor**，應該看到 `profiles`、`trips`、`trip_members`、`messages`、`ratings`、`credit_events`、`reports`、`pickup_locations`、`trip_route_points` 九張表，而且有資料。
 
 **之後別人的 migration 合併進 `main` 時**：`git pull` 後，把新出現的 migration 檔依檔名順序執行即可（舊的不用重跑）。想把測試資料還原，就再執行一次 `seed.sql`。
 
@@ -113,3 +122,36 @@ npm run dev
 | SQL 出現 `already exists` | 這份之前已執行過，跳過即可 |
 | SQL 出現 `relation ... does not exist` | 順序錯了，先執行前面的 migration |
 | Supabase 選單全部變灰 | 專案被暫停，到首頁按 **Restore project** |
+
+## 第二輪地基與介面契約
+
+- `pickup_locations(id, latitude, longitude)`：登入者可讀、不可寫。地圖與 C 的到場 RPC 從表中讀取，勿把座標寫死。日後由 A 新增 migration 更新初始座標。
+- `trip_members.arrived_at / arrived_by`：兩欄同時為 null 或同時有值；來源僅 `gps`、`host`。前端不可直接 UPDATE，C 的 RPC 應驗證停招、已加入、本人定位或主揪權限；GPS 半徑為 **80 公尺**，不保存原始到場座標。
+- `trip_route_points(id, trip_id, latitude, longitude, recorded_at)`：只有 joined/completed/no_show 成員與管理者可讀，已開 Realtime；前端不可直接新增。D 的 RPC 應鎖定行程並驗證呼叫者為主揪、狀態為 departed 與分享同意，時間使用資料庫時間。主揪每 15 秒更新；鎖定或背景時無法定位，路線可能有斷點。
+- `get_rating_summaries(user_ids uuid[])`：僅登入者可呼叫；回傳 user_id、avg_score（小數一位，無評分為 null）、rating_count（無評分為 0）。空陣列回傳空集合、重複 ID 去重、不存在的 ID 不回傳；不提供單筆評分與評分者。前端使用 `getRatingSummaries()` 的 `{ ok, summaries }` 結果。
+- 到場欄位在共用型別中暫為 optional，維持第一輪資料來源相容；C 更新資料讀取後應明確提供 null 或時間。
+- B/C/D 的新 RPC 尚未包含在地基內：join_trip 仍直接加入，depart_trip 仍沿用第一輪檢查。第二輪種子 T8 的 pending/rejected 僅供資料庫驗收；B/D 目前使用非 left 查詢，會誤算這些測試成員，待各自第二輪修正。
+
+### 路線保存與手動清除
+
+A 每日於 Supabase SQL Editor 執行下列清除（本次不設定正式環境或排程）。現有 trips 沒有完成時間，不能用預計出發時間代替；以 C 的 complete_trip 寫入的「行程已完成，記得互評喔」系統訊息時間判斷。缺少完成訊息時保留並由 A 查明，不提前刪除。D/C 若更改完成訊息契約，須同步調整清除方式。
+
+```sql
+delete from public.trip_route_points rp
+using public.trips t
+where rp.trip_id = t.id and t.status = 'completed'
+  and (select max(m.created_at) from public.messages m
+       where m.trip_id = t.id and m.sender_id is null
+         and m.content = '行程已完成，記得互評喔') <= now() - interval '90 days';
+```
+
+### 第二輪驗收
+
+先依檔名順序套用全部 migration，再執行 seed（僅 dev）。
+
+1. T8：若晴與品妤能看自己的 pending/rejected 狀態，但不能讀取或新增該團訊息；若晴不是管理者，is_trip_member 應為 false。
+2. T9：小安已到場、阿哲未到場；登入者直接修改 arrived_at/arrived_by 應被拒絕。出發阻擋待 C 更新 depart_trip 後驗收。
+3. T10：小安與子翔可讀路線，管理者可讀；無關成員不可讀、任何登入者直接新增應被拒絕。訂閱 Realtime 後由 SQL Editor 新增點，只有有權限者收到。
+4. 上車點：登入者可讀三點，未登入不可讀；登入者不可新增、修改、刪除。
+5. 評分摘要：小安平均 5.0／1 次、子翔 4.0／1 次、未被評者 null／0；匿名不可呼叫。一般人仍看不到他人給出的單筆評分。
+6. T1–T7 回歸：開團、加團（含搶最後一席）、聊天、停招、出發、退出、完成、互評與管理回報。以 375px 寬度確認畫面並附 PR 截圖。
