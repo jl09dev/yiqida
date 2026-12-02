@@ -3,28 +3,40 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import type { Map as LeafletMap } from "leaflet";
+import { addLocateControl } from "@/components/B/locate";
 import { TILE_ATTRIBUTION, TILE_URL } from "@/components/MapView";
 import { NCCU_COORD, type TripRoutePoint } from "@/lib/data/types";
 
 export function RouteMap({ points, live = false }: { points: TripRoutePoint[]; live?: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<LeafletMap | null>(null);
+  const framed = useRef(false);
 
-  useEffect(() => () => {
-    map.current?.remove();
-    map.current = null;
-  }, []);
+  useEffect(() => {
+    let active = true;
+    let stopLocating: (() => void) | undefined;
+    void import("leaflet").then(({ default: L }) => {
+      if (!active || !container.current) return;
+      const view = L.map(container.current).setView(NCCU_COORD, 14);
+      map.current = view;
+      L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).addTo(view);
+      if (live) stopLocating = addLocateControl(L, view);
+    });
+    return () => {
+      active = false;
+      stopLocating?.();
+      map.current?.remove();
+      map.current = null;
+      framed.current = false;
+    };
+  }, [live]);
 
   useEffect(() => {
     let active = true;
     let clearLayers: (() => void) | undefined;
     void import("leaflet").then(({ default: L }) => {
-      if (!active || !container.current) return;
-      const view = map.current ?? L.map(container.current).setView(NCCU_COORD, 14);
-      if (!map.current) {
-        map.current = view;
-        L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).addTo(view);
-      }
+      const view = map.current;
+      if (!active || !view) return;
       const layer = L.layerGroup().addTo(view);
       clearLayers = () => layer.remove();
       const coords = points.map(({ latitude, longitude }) => L.latLng(latitude, longitude));
@@ -45,7 +57,11 @@ export function RouteMap({ points, live = false }: { points: TripRoutePoint[]; l
         car.textContent = "🚕";
         L.marker(last, { icon: L.divIcon({ html: car, className: "text-2xl", iconSize: [28, 28] }), title: "主揪目前位置" }).addTo(layer);
       }
-      view.fitBounds(L.latLngBounds(coords), { maxZoom: 16, padding: [24, 24], animate: false });
+      // 新定位點不要干擾使用者查看自己的位置或手動移動地圖。
+      if (!live || !framed.current) {
+        view.fitBounds(L.latLngBounds(coords), { maxZoom: 16, padding: [24, 24], animate: false });
+        framed.current = true;
+      }
     });
     return () => {
       active = false;
