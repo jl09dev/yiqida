@@ -17,6 +17,12 @@ export default function PrivacyPage() {
         <h2 className="font-semibold">刪除帳號與資料</h2>
         <p>刪除帳號的申請方式待確認。擬定做法為移除信箱與暱稱等個人資料，並將保留的訊息與評分匿名化。</p>
       </section>
+      <section className="space-y-2">
+        <h2 className="font-semibold">定位資料</h2>
+        <p>你按下「我到了」時，平台會用一次定位判斷你與上車點的距離，只保存到場結果與時間。</p>
+        <p>行程出發後，主揪同意分享且開著行程中頁面時，平台每 15 秒取得一次主揪位置，供團員查看即時位置與歷史路線。只有該團成員與管理者可讀取路線點。</p>
+        <p>行程完成後停止收集，路線點依目前規劃於完成後 90 天刪除。切到背景或鎖定螢幕會暫停分享，路線可能有斷點。</p>
+      </section>
       <Link href="/terms" className="underline">查看使用條款</Link>
     </main>
   );

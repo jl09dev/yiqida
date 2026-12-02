@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { RouteMap } from "@/components/D/RouteMap";
+import { getRatingSummaries } from "@/lib/data/ratings";
+import { listRoutePoints } from "@/lib/data/ride";
 import { TripList, TripRow } from "@/components/Trip";
 import { Empty, Splash, VerifiedBadge, cx } from "@/components/ui";
 import { signOut, useAuth } from "@/lib/data/auth";
@@ -15,6 +18,10 @@ export default function MyTripsPage() {
   const auth = useAuth();
   const [tab, setTab] = useState<"active" | "history">("active");
   const mineData = useData(() => listMyTrips(), []);
+  const userId = auth.status === "signedIn" ? auth.profile.id : null;
+  const rating = useData(() => userId ? getRatingSummaries([userId]) : Promise.resolve({ ok: true, summaries: [] }), [userId]);
+  const summary = rating.data?.summaries[0];
+  const [routeId, setRouteId] = useState<string | null>(null);
   const pendingData = useData(() => pendingReviewTrips(), []);
 
   const loadError = mineData.error ?? pendingData.error;
@@ -26,7 +33,7 @@ export default function MyTripsPage() {
   const active = mine
     .filter((t) => t.myStatus === "joined" && ["recruiting", "closed", "departed"].includes(t.status))
     .sort((a, b) => a.departAt.localeCompare(b.departAt));
-  const history = mine.filter((t) => !active.includes(t));
+  const history = mine.filter((t) => !active.includes(t) && t.myStatus !== "pending" && t.myStatus !== "rejected");
   const pending = pendingData.data.trips;
   const list = tab === "active" ? active : history;
 
@@ -79,16 +86,28 @@ export default function MyTripsPage() {
         ) : (
           <TripList>
             {list.map((trip) => (
-              <TripRow
-                key={trip.id}
-                trip={trip}
-                now={now}
-                showStatus
-                note={trip.myStatus === "left" ? "你已退出" : trip.myStatus === "no_show" ? "你未到場" : undefined}
-                href={
-                  trip.myStatus === "left" ? `/trips/${trip.id}` : trip.status === "completed" ? `/trips/${trip.id}/review` : `/trips/${trip.id}/chat`
-                }
-              />
+              <div key={trip.id}>
+                <TripRow
+                  trip={trip}
+                  now={now}
+                  showStatus
+                  note={trip.myStatus === "left" ? "你已退出" : trip.myStatus === "no_show" ? "你未到場" : undefined}
+                  href={
+                    trip.myStatus === "left" ? `/trips/${trip.id}` : trip.status === "completed" ? `/trips/${trip.id}/review` : `/trips/${trip.id}/chat`
+                  }
+                />
+                {trip.status === "departed" && trip.myStatus === "joined" && (
+                  <Link className="block px-3 pb-3 text-sm underline" href={`/trips/${trip.id}/ride`}>查看即時路線</Link>
+                )}
+                {trip.status === "completed" && (trip.myStatus === "completed" || trip.myStatus === "joined" || trip.myStatus === "no_show") && (
+                  <div className="space-y-2 px-3 pb-3">
+                    <button type="button" className="text-sm underline" aria-expanded={routeId === trip.id} onClick={() => setRouteId(routeId === trip.id ? null : trip.id)}>
+                      {routeId === trip.id ? "收起歷史路線" : "查看歷史路線"}
+                    </button>
+                    {routeId === trip.id && <HistoryRoute key={trip.id} tripId={trip.id} />}
+                  </div>
+                )}
+              </div>
             ))}
           </TripList>
         )}
@@ -100,6 +119,12 @@ export default function MyTripsPage() {
             </div>
             <div className="truncate text-xs text-muted">{me.email}</div>
             <VerifiedBadge />
+            <div className="mt-1 text-sm">
+              我的平均評分
+              <span className="ml-2 text-muted">
+                {rating.error ?? (rating.loading ? "讀取中…" : summary?.avgScore == null ? "尚無評分" : `${summary.avgScore.toFixed(1)} 分（${summary.ratingCount} 次）`)}
+              </span>
+            </div>
           </div>
           <button
             className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-muted"
@@ -114,4 +139,12 @@ export default function MyTripsPage() {
       </div>
     </div>
   );
+}
+
+function HistoryRoute({ tripId }: { tripId: string }) {
+  const { data, error, loading } = useData(() => listRoutePoints(tripId), [tripId]);
+  if (error || loading || !data?.points.length) {
+    return <Empty>{error ?? (loading ? "讀取路線中…" : "這趟沒有路線紀錄")}</Empty>;
+  }
+  return <RouteMap points={data.points} />;
 }
