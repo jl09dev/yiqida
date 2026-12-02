@@ -8,7 +8,7 @@ import { MEMBER_STATUS, hhmm, pickupShort, tripTime } from "@/lib/format";
 import { cancelTrip, checkInArrival, closeRecruiting, completeTrip, confirmArrival, departTrip, leaveTrip, listArrivalMembers, listMessages, sendMessage, subscribeMessages } from "@/lib/data/chat";
 import { useData, useNow } from "@/lib/data/hooks";
 import { getRatingSummaries } from "@/lib/data/ratings";
-import { getTrip } from "@/lib/data/trips";
+import { getTrip, subscribeTripChanges } from "@/lib/data/trips";
 import type { MessageView, Result } from "@/lib/data/types";
 
 type SheetKind = null | "members" | "close" | "depart" | "complete" | "cancel" | "leave" | "arrival";
@@ -31,6 +31,8 @@ export default function TripChat() {
     .filter((m) => ["joined", "completed", "no_show"].includes(m.status)).map((m) => m.userId).sort().join(",");
   const ratings = useData(() => getRatingSummaries(ratingIds ? ratingIds.split(",") : []), [ratingIds]);
   const history = useData(() => listMessages(id), [id]);
+  // 行程／成員更新不一定附帶聊天訊息，獨立訂閱並在離開或換團時清理。
+  useEffect(() => subscribeTripChanges(id), [id]);
   // 進入聊天室後收到的新訊息（正式版來自 Realtime）
   const [liveState, setLiveState] = useState<{ tripId: string; messages: MessageView[] }>({ tripId: id, messages: [] });
   const live = liveState.tripId === id ? liveState.messages : [];
