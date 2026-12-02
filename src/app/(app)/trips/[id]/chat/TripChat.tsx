@@ -21,6 +21,7 @@ export default function TripChat() {
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [noShow, setNoShow] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [arrivalTarget, setArrivalTarget] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -101,12 +102,16 @@ export default function TripChat() {
   async function run(fn: () => Promise<Result>, ok: string) {
     if (busy) return;
     setBusy(true);
+    setActionError(null);
     try {
       const r = await fn();
       if (r.ok) setSheet(null);
+      else setActionError(r.reason);
       toast(r.ok ? ok : r.reason);
     } catch {
-      toast("操作失敗，請稍後再試");
+      const reason = "連線失敗，請確認網路後重試";
+      setActionError(reason);
+      toast(reason);
     } finally {
       setBusy(false);
     }
@@ -190,7 +195,7 @@ export default function TripChat() {
                     <span className="min-w-0 flex-1 break-words">{m.nickname}{m.isMe && "（你）"}</span>
                     <span className="text-xs text-muted">{m.arrivedAt ? m.arrivedBy === "gps" ? "已到場 · 定位" : "已到場 · 主揪確認" : "未到場"}</span>
                     {isHost && !m.arrivedAt && (
-                      <button className="shrink-0 text-xs underline" disabled={busy} onClick={() => { setArrivalTarget(m.userId); setSheet("arrival"); }}>手動確認到場</button>
+                      <button className="shrink-0 text-xs underline" disabled={busy} onClick={() => { setActionError(null); setArrivalTarget(m.userId); setSheet("arrival"); }}>手動確認到場</button>
                     )}
                   </li>
                 ))}
@@ -293,6 +298,7 @@ export default function TripChat() {
         open={sheet === "arrival"}
         onClose={() => setSheet(null)}
         title="手動確認到場？"
+        error={actionError}
         body={`請確認你已看到 ${members.find((m) => m.userId === arrivalTarget)?.nickname ?? "這位成員"} 本人到達上車點。`}
         action={busy ? "處理中…" : "確認到場"}
         disabled={busy || !arrivalTarget}
@@ -377,6 +383,7 @@ function Confirm({
   action,
   danger,
   disabled,
+  error,
   onConfirm,
 }: {
   open: boolean;
@@ -386,11 +393,13 @@ function Confirm({
   action: string;
   danger?: boolean;
   disabled?: boolean;
+  error?: string | null;
   onConfirm: () => void;
 }) {
   return (
     <Sheet open={open} onClose={onClose} title={title}>
       <p className="mb-5 text-sm leading-relaxed text-muted">{body}</p>
+      {error && <p role="alert" className="mb-4 rounded-xl border border-line bg-zinc-100 p-3 text-sm">{error}</p>}
       <div className="flex gap-2">
         <Button variant="secondary" className="flex-1" onClick={onClose}>
           先不要

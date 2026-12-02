@@ -69,7 +69,15 @@ async function runTripAction(
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const { data, error } = await supabase.rpc(action, args);
-  if (error) return { ok: false, reason: `${failureMessage}（${error.message}）` };
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") {
+      return { ok: false, reason: `${failureMessage}：服務尚未就緒，請通知管理者更新行程功能（${error.code}）` };
+    }
+    if (error.code === "PGRST203") {
+      return { ok: false, reason: `${failureMessage}：服務版本不一致，請通知管理者檢查（${error.code}）` };
+    }
+    return { ok: false, reason: `${failureMessage}（${error.message}）` };
+  }
   const result = rpcResult(data);
   if (result.ok) emitDataChanged();
   return result;
