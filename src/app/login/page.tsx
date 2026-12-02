@@ -15,6 +15,8 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cooldownUntil = useRef(0);
+  const sending = useRef(false);
 
   useEffect(
     () => () => {
@@ -32,25 +34,37 @@ export default function LoginPage() {
   if (auth.status === "loading" || next) return <Splash />;
 
   function startCooldown() {
+    cooldownUntil.current = Date.now() + 60_000;
     setCooldown(60);
     if (timer.current) clearInterval(timer.current);
     timer.current = setInterval(() => {
-      setCooldown((c) => {
-        if (c <= 1 && timer.current) clearInterval(timer.current);
-        return Math.max(0, c - 1);
-      });
+      const seconds = Math.max(0, Math.ceil((cooldownUntil.current - Date.now()) / 1000));
+      setCooldown(seconds);
+      if (!seconds && timer.current) clearInterval(timer.current);
     }, 1000);
   }
 
   async function sendCode(e?: React.FormEvent) {
     e?.preventDefault();
+    if (sending.current || Date.now() < cooldownUntil.current) return;
+    sending.current = true;
     setError("");
     setBusy(true);
-    const r = await sendOtp(email);
-    setBusy(false);
-    if (!r.ok) return setError(r.reason);
-    setStep("code");
-    startCooldown();
+    try {
+      const r = await sendOtp(email);
+      if (!r.ok) {
+        setError(r.reason);
+        if (r.status === 429 || r.reason.includes("操作太頻繁")) startCooldown();
+      } else {
+        startCooldown();
+        setStep("code");
+      }
+    } catch {
+      setError("寄送失敗，請稍後再試");
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   }
 
   async function verify(e: React.FormEvent) {
@@ -89,9 +103,10 @@ export default function LoginPage() {
               autoFocus
             />
           </label>
+          <p className="text-xs leading-relaxed text-muted">請固定使用同一個政大信箱登入（@nccu.edu.tw 與 @g.nccu.edu.tw 會被視為不同帳號）</p>
           {error && <p className="text-sm font-medium">{error}</p>}
-          <Button type="submit" block disabled={!email.trim() || busy}>
-            {busy ? "寄送中…" : "寄送驗證碼"}
+          <Button type="submit" block disabled={!email.trim() || busy || cooldown > 0}>
+            {busy ? "寄送中…" : cooldown > 0 ? `${cooldown} 秒後可重寄` : "寄送驗證碼"}
           </Button>
           <p className="text-xs leading-relaxed text-muted">我們會寄 6 位數驗證碼到你的政大信箱，只用來確認你是政大信箱的擁有者。</p>
         </form>

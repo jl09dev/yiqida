@@ -27,13 +27,13 @@ function normalize(email: string) {
 
 // ---- 登入動作 ----
 
-export async function sendOtp(email: string): Promise<Result> {
+export async function sendOtp(email: string): Promise<Result & { status?: number }> {
   const v = normalize(email);
   if (!NCCU_EMAIL.test(v)) return { ok: false, reason: NCCU_EMAIL_HINT };
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const { error } = await supabase.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } });
-  return error ? { ok: false, reason: explain(error, "send") } : { ok: true };
+  return error ? { ok: false, reason: explain(error, "send"), status: error.status } : { ok: true };
 }
 
 export async function verifyOtp(email: string, code: string): Promise<Result> {
