@@ -1,17 +1,19 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { JoinAction, TripInfo, ratingText, useRatings } from "@/components/Trip";
 import { Button, Card, Empty, Splash, TopBar, toast } from "@/components/ui";
 import { useData, useNow } from "@/lib/data/hooks";
-import { approveMember, getTrip, listApplicants, rejectMember } from "@/lib/data/trips";
+import { approveMember, getTrip, listApplicants, rejectMember, subscribeTripChanges } from "@/lib/data/trips";
 import type { Result, TripView } from "@/lib/data/types";
 
 export default function TripDetail() {
   const { id } = useParams<{ id: string }>();
   const now = useNow();
   const { data, error, loading, reload } = useData(() => getTrip(id), [id]);
+  // 有人申請、被同意、退出，或主揪改變狀態時，不用重新整理就更新
+  useEffect(() => subscribeTripChanges(id), [id]);
 
   if (!now || (loading && !data)) return <Splash />;
   if (!data) {
