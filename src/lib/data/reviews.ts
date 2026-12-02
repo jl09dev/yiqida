@@ -86,6 +86,10 @@ export async function listMyTrips(): Promise<Result<{ trips: TripView[] }>> {
   };
 }
 
+export function isReviewTarget(member: MemberView): boolean {
+  return !member.isMe && (member.status === "completed" || member.status === "no_show");
+}
+
 function canRateTrip(trip: TripView) {
   return trip.myStatus === "joined" || trip.myStatus === "completed";
 }
@@ -106,7 +110,7 @@ export async function pendingReviewTrips(): Promise<Result<{ trips: TripView[] }
   return {
     ok: true,
     trips: completed.filter((trip) =>
-      trip.members.some((member) => !member.isMe && !rated.has(`${trip.id}:${member.userId}`))),
+      trip.members.some((member) => isReviewTarget(member) && !rated.has(`${trip.id}:${member.userId}`))),
   };
 }
 
@@ -124,7 +128,7 @@ export async function reviewTargets(tripId: string): Promise<Result<{ targets: R
   const ratings = new Map(data.map((row) => [row.ratee_id, { score: row.score, reason: row.reason }]));
   return {
     ok: true,
-    targets: trip.members.filter((member) => !member.isMe).map((member) => ({
+    targets: trip.members.filter(isReviewTarget).map((member) => ({
       userId: member.userId,
       nickname: member.nickname,
       role: member.role,
