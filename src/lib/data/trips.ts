@@ -241,6 +241,51 @@ async function runAction(name: string, args: Record<string, string>, fallback: s
   }
 }
 
+let subscriptionSequence = 0;
+
+/**
+ * 訂閱單一行程的變動（行程狀態、成員加入／申請／退出），有變動就重新讀取畫面。回傳取消訂閱的函式。
+ * 只收得到 RLS 允許目前登入者看的資料；filter 只是減少事件，不是權限。
+ * 不訂閱 DELETE（無法套用相同的逐列 RLS）。需要 A 的 migration 把 trips、trip_members 加入 supabase_realtime。
+ */
+export function subscribeTripChanges(tripId: string): () => void {
+  const supabase = getSupabase();
+  if (!supabase) return () => {};
+
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  // 一個動作常會連續觸發幾個事件（例如同意＝成員更新＋系統訊息），合併成一次重新讀取。
+  const refresh = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!stopped) emitDataChanged();
+    }, 300);
+  };
+
+  // 先確認登入，讓即時連線帶著登入者身分，才會套用正確的 RLS。
+  void supabase.auth.getUser().then(({ data }) => {
+    if (stopped || !data.user) return;
+    const memberFilter = { schema: "public", table: "trip_members", filter: `trip_id=eq.${tripId}` } as const;
+    channel = supabase
+      .channel(`trip-details:${tripId}:${++subscriptionSequence}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, refresh)
+      .on("postgres_changes", { event: "INSERT", ...memberFilter }, refresh)
+      .on("postgres_changes", { event: "UPDATE", ...memberFilter }, refresh)
+      .subscribe((status) => {
+        // 連上（含斷線後重連）時補讀一次，補回這段期間的變動。
+        // 連線失敗時不重新讀取：Supabase 會自動重試，每次失敗都讀會一直重複讀資料。
+        if (status === "SUBSCRIBED") refresh();
+      });
+  });
+
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (channel) void supabase.removeChannel(channel);
+  };
+}
+
 /** 申請加團（成為 pending，不佔名額）。資料庫鎖定行程列並檢查條件。 */
 export function joinTrip(id: string): Promise<Result> {
   return runAction("join_trip", { p_trip_id: id }, "申請失敗，請稍後再試");
