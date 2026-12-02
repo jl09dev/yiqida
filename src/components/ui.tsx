@@ -161,19 +161,21 @@ export function Splash() {
 
 // ---- Toast ----
 
-let toastMsg: { id: number; text: string } | null = null;
+type ToastOptions = { href?: string; position?: "top" | "bottom" };
+let toastSequence = 0;
+let toastMsg: ({ id: number; text: string } & ToastOptions) | null = null;
 const toastListeners = new Set<() => void>();
 
-export function toast(text: string) {
-  const id = Date.now();
-  toastMsg = { id, text };
+export function toast(text: string, options: ToastOptions = {}) {
+  const id = ++toastSequence;
+  toastMsg = { id, text, ...options };
   toastListeners.forEach((l) => l());
   setTimeout(() => {
     if (toastMsg?.id === id) {
       toastMsg = null;
       toastListeners.forEach((l) => l());
     }
-  }, 2400);
+  }, options.position === "top" ? 6000 : 2400);
 }
 
 export function Toaster() {
@@ -187,8 +189,10 @@ export function Toaster() {
   );
   if (!msg) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex justify-center px-4">
-      <div className="rounded-full bg-zinc-900/90 px-4 py-2 text-sm text-white shadow-lg">{msg.text}</div>
+    <div role="status" className={cx("pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4", msg.position === "top" ? "top-10" : "bottom-24")}>
+      {msg.href ? (
+        <Link href={msg.href} onClick={() => { toastMsg = null; toastListeners.forEach((listener) => listener()); }} className="pointer-events-auto max-w-full rounded-2xl bg-zinc-900/90 px-4 py-3 text-sm text-white shadow-lg">{msg.text}</Link>
+      ) : <div className="rounded-full bg-zinc-900/90 px-4 py-2 text-sm text-white shadow-lg">{msg.text}</div>}
     </div>
   );
 }

@@ -79,6 +79,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `src/app/terms/`、`src/app/privacy/` | D |
 | `src/lib/data/reviews.ts`、`src/lib/data/admin.ts`、`supabase/migrations/*_d_*.sql` | D |
 | `src/lib/data/ratings.ts`（平均評分，第二輪） | A |
+| `src/lib/data/notifications.ts`（App 內通知與未讀狀態） | A |
 | `src/app/(app)/trips/[id]/ride/`、`src/lib/data/ride.ts`（小車車與路線，第二輪） | D |
 
 規則：

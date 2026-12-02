@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { Splash, cx } from "@/components/ui";
+import { Splash, cx, toast } from "@/components/ui";
 import { useAuth } from "@/lib/data/auth";
 import { useData, useHydrated } from "@/lib/data/hooks";
+import { useAppNotifications } from "@/lib/data/notifications";
 import { pendingReviewTrips } from "@/lib/data/reviews";
 
 /** 登入後的頁面共用：未登入導到登入頁、未完成初次設定導到設定頁，並顯示底部導覽 */
@@ -16,6 +17,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const me = auth.status === "signedIn" ? auth.profile : null;
   const onboarded = !!me?.termsAcceptedAt;
+  const unread = useAppNotifications(onboarded && me ? me.id : null, pathname, (notice) => {
+    toast(notice.text, { position: "top", href: `/trips/${notice.tripId}/chat` });
+  });
   const pendingData = useData(() => (me ? pendingReviewTrips() : Promise.resolve({ ok: true as const, trips: [] })), [me?.id]);
 
   useEffect(() => {
@@ -52,7 +56,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               >
                 <t.icon />
                 {t.label}
-                {"dot" in t && t.dot && <span className="absolute top-1.5 left-1/2 ml-2 h-2 w-2 rounded-full bg-ink" />}
+                {t.href === "/me" && unread > 0 ? (
+                  <span aria-label={`${unread} 則未讀通知`} className="absolute top-0.5 left-1/2 ml-2 flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] text-white">{unread > 99 ? "99+" : unread}</span>
+                ) : "dot" in t && t.dot && <span aria-label="有待互評行程" className="absolute top-1.5 left-1/2 ml-2 h-2 w-2 rounded-full bg-ink" />}
               </Link>
             );
           })}

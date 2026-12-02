@@ -107,7 +107,11 @@ npm run dev
 
 各團的時間、狀態與成員寫在 `supabase/seed.sql` 最上方的說明。
 
-> 驗證碼登入（上方的「寄送驗證碼」）在 dev 專案只能寄給自己 Supabase 帳號的信箱，而且寄出的是連結不是驗證碼——要改成驗證碼必須設定自訂 SMTP。**開發時一律用測試帳號登入**，驗證碼登入由 A 在正式專案驗收。
+### 測試週的登入方式與寄信限制
+
+測試週一律使用上方的「開發測試登入」，避免反覆寄信消耗額度。Allison 已在實測專案接好 Gmail SMTP 並調整 Rate Limits，本次不需再更動設定；其他組員自己的 dev 專案仍須各自設定 SMTP 才能實測驗證碼。
+
+需要測驗證碼時，同一信箱兩次寄送至少間隔 **60 秒**，請等按鈕倒數結束再試。每小時寄信仍有專案的寄信上限，另外也受 Gmail SMTP 寄信額度限制；不要用連按或換信箱的方式重試，實際上限由 Allison 在專案設定確認，不在文件寫死。收到限流提示時先等候或改用開發測試登入。請固定使用同一個政大信箱登入，`@nccu.edu.tw` 與 `@g.nccu.edu.tw` 會被視為不同帳號。
 
 ## 8. 常見問題
 
@@ -155,3 +159,43 @@ where rp.trip_id = t.id and t.status = 'completed'
 4. 上車點：登入者可讀三點，未登入不可讀；登入者不可新增、修改、刪除。
 5. 評分摘要：小安平均 5.0／1 次、子翔 4.0／1 次、未被評者 null／0；匿名不可呼叫。一般人仍看不到他人給出的單筆評分。
 6. T1–T7 回歸：開團、加團（含搶最後一席）、聊天、停招、出發、退出、完成、互評與管理回報。以 375px 寬度確認畫面並附 PR 截圖。
+
+## 第三輪：即時更新與 App 內提示
+
+由 Allison 在 Supabase 套用 `20261202120000_a_realtime_trips_members.sql`；此 PR **不直接執行**。只把 `public.trips`、`public.trip_members` 加入 `supabase_realtime`，不更動任何 RLS 或授權；已在 publication 中的表會跳過。
+
+套用後查詢：
+
+```sql
+select schemaname, tablename from pg_publication_tables where pubname = 'supabase_realtime' order by schemaname, tablename;
+```
+
+結果應包含 `public.trips`、`public.trip_members`，以及原有 `public.messages`、`public.trip_route_points`。
+
+B 的明細頁與 C 的聊天室可使用相同模式；在各自資料層訂閱，事件觸發後重新讀取，離開頁面時取消：
+
+```ts
+const channel = db.channel(`trip-details:${tripId}`)
+  .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, reload)
+  .on("postgres_changes", { event: "INSERT", schema: "public", table: "trip_members", filter: `trip_id=eq.${tripId}` }, reload)
+  .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trip_members", filter: `trip_id=eq.${tripId}` }, reload)
+  .subscribe();
+// cleanup: void db.removeChannel(channel);
+```
+
+INSERT/UPDATE 仍依目前登入者的 SELECT 權限與 RLS 過濾，filter 只是減少事件，不能取代授權。不要訂閱 DELETE 作為通知來源；它無法使用相同的逐列 RLS 過濾。未開 replica identity full，UPDATE 的 old 不保證含 status，應重新讀取或與本機先前狀態比較。[Supabase 官方說明](https://supabase.com/docs/guides/realtime/postgres-changes)
+
+A 的 layout 已負責全域提示，B/C 應避免重複提示。同一團正在聊天室時不累積未讀；進入聊天室會清除該團的訊息、申請、狀態通知。未讀數與去重事件 ID 依帳號存在本機 localStorage（上限 500 個事件 ID），不存訊息內容。儲存遭封鎖時退回記憶體。只涵蓋 App 開著且訂閱連線正常時收到的新事件，離線期間不保證補通知；不是手機背景推播。
+
+### 套用後兩個瀏覽器驗收
+
+一般＋無痕視窗，各用不同測試帳號登入，viewport 約 375px；不用 OTP 寄信。
+
+1. 主揪停在首頁，另一帳號申請加入：主揪 3 秒內看見「我的行程」紅色未讀徽章與新申請提示；重複送出同一個 pending 不重複計數。被拒絕後重新申請（UPDATE）也須通知。
+2. 已加入的兩位成員，一人停在首頁，另一人在聊天室傳訊息：3 秒內顯示上方可點擊提示與未讀數；點提示進入正確聊天室，該團未讀歸零。
+3. 留在該團聊天室時收到訊息不累加；自己的訊息與系統訊息不計未讀。
+4. 主揪停止招募／出發／完成時，另一位成員 3 秒內收到狀態通知；非狀態欄位變動不增加未讀。
+5. 重新整理仍保留未讀；切換帳號不混用。退出／被拒絕或無關的團不收到新訊息通知；無關招募團的狀態不計數。
+6. 儲存不可用時頁面不崩潰；關閉／離開 App、登出或切換帳號時取消舊訂閱，不重複累加。
+
+本 PR 的真實 Realtime 驗收須等 migration 套用後完成；靜態檢查或模擬事件測試不等於兩帳號實測通過。
