@@ -45,7 +45,7 @@ export async function listMyTrips(): Promise<Result<{ trips: TripView[] }>> {
   const tripIds = mine.data.map((row) => row.trip_id);
   const [trips, members] = await Promise.all([
     db.from("trips").select(tripColumns).in("id", tripIds).order("depart_at", { ascending: false }).returns<TripRow[]>(),
-    db.from("trip_members").select(memberColumns).in("trip_id", tripIds).neq("status", "left").returns<MembershipRow[]>(),
+    db.from("trip_members").select(memberColumns).in("trip_id", tripIds).in("status", ["joined", "completed", "no_show"]).returns<MembershipRow[]>(),
   ]);
   if (trips.error || members.error) return { ok: false, reason: "讀取我的行程失敗" };
 
