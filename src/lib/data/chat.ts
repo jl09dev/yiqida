@@ -7,7 +7,7 @@
 
 import { getSupabase } from "@/lib/supabase/client";
 import { emitDataChanged } from "./hooks";
-import type { MessageView, Result } from "./types";
+import type { ArrivalMethod, MemberView, MessageView, Result } from "./types";
 
 const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，暫時無法使用（請檢查 .env.local）";
 
@@ -159,6 +159,7 @@ export function subscribeMessages(tripId: string, onMessage: (m: MessageView) =>
           };
 
           if (!row.sender_id) {
+            if (!stopped) emitDataChanged();
             emit(null);
             return;
           }
@@ -213,4 +214,56 @@ export function cancelTrip(tripId: string): Promise<Result> {
 /** 成員退出；停止招募後退出會寫一筆信用紀錄 */
 export function leaveTrip(tripId: string): Promise<Result> {
   return runTripAction("leave_trip", { p_trip_id: tripId }, "退出行程失敗");
+}
+
+/** 獨立讀取到場欄位，避免依賴其他頁面的行程資料是否載入新版欄位。 */
+export async function listArrivalMembers(tripId: string): Promise<Result<{ members: MemberView[] }>> {
+  const db = getSupabase();
+  if (!db) return { ok: false, reason: NOT_CONFIGURED };
+  const { data: auth, error: authError } = await db.auth.getUser();
+  if (authError || !auth.user) return { ok: false, reason: "請先登入" };
+  // trip_members 的 RLS 也允許看行程明細的人讀取，先確認本人有聊天室權限。
+  const { data: mine, error: mineError } = await db.from("trip_members").select("status")
+    .eq("trip_id", tripId).eq("user_id", auth.user.id).maybeSingle();
+  if (mineError) return { ok: false, reason: "讀取到場名單失敗，請稍後再試" };
+  if (!mine || !["joined", "completed", "no_show"].includes(mine.status)) {
+    return { ok: false, reason: "只有團內成員可以查看到場名單" };
+  }
+  const { data: rows, error } = await db.from("trip_members")
+    .select("user_id,role,status,arrived_at,arrived_by").eq("trip_id", tripId)
+    .in("status", ["joined", "completed", "no_show"])
+    .returns<{ user_id: string; role: MemberView["role"]; status: MemberView["status"]; arrived_at: string | null; arrived_by: ArrivalMethod | null }[]>();
+  if (error) return { ok: false, reason: "讀取到場名單失敗，請稍後再試" };
+  const names = new Map<string, string | null>();
+  if (rows?.length) {
+    const { data: profiles, error: nameError } = await db.from("profile_names").select("id,nickname")
+      .in("id", rows.map((row) => row.user_id)).returns<ProfileNameRow[]>();
+    if (nameError) return { ok: false, reason: "讀取團員暱稱失敗，請稍後再試" };
+    for (const profile of profiles ?? []) names.set(profile.id, profile.nickname);
+  }
+  return { ok: true, members: (rows ?? []).map((row) => ({
+    userId: row.user_id, nickname: names.get(row.user_id) ?? "（未設定）", role: row.role, status: row.status,
+    isMe: row.user_id === auth.user.id, arrivedAt: row.arrived_at, arrivedBy: row.arrived_by,
+  })) };
+}
+
+/** 只在按下「我到了」時取一次定位；後端計算 150 公尺距離，原始座標不保存。 */
+export async function checkInArrival(tripId: string): Promise<Result> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    return { ok: false, reason: "此裝置無法定位，請主揪手動確認到場" };
+  }
+  try {
+    const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+    return await runTripAction("check_in_arrival", {
+      p_trip_id: tripId, p_lat: position.coords.latitude, p_lng: position.coords.longitude,
+    }, "確認到場失敗");
+  } catch {
+    return { ok: false, reason: "無法取得定位或未允許定位權限，請重試或請主揪手動確認到場" };
+  }
+}
+
+export function confirmArrival(tripId: string, userId: string): Promise<Result> {
+  return runTripAction("confirm_arrival", { p_trip_id: tripId, p_user_id: userId }, "手動確認到場失敗");
 }
