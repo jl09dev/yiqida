@@ -9,6 +9,8 @@ import type { MemberView, NewTripInput, Result, TripFilters, TripView } from "./
 
 const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，請檢查 .env.local";
 const READ_FAILED = "讀取行程失敗，請稍後再試";
+/** 算進人數與成員列表的狀態；申請中、被拒絕、已退出都不算 */
+const IN_TRIP: MemberView["status"][] = ["joined", "completed", "no_show"];
 
 interface TripRow {
   id: string;
@@ -50,7 +52,8 @@ interface RpcResponse {
 
 function explain(error: { code?: string; message?: string }) {
   if (error.code === "42501" || error.message?.includes("not_authenticated")) return "請先登入再操作";
-  if (error.message?.includes("create_trip") || error.message?.includes("join_trip")) return "資料庫尚未套用最新 migration，請先執行 B 的 migration";
+  // PGRST202：找不到資料庫函式，通常是 dev 專案還沒套用新的 migration。
+  if (error.code === "PGRST202" || /create_trip|join_trip|approve_member|reject_member|withdraw_application/.test(error.message ?? "")) return "資料庫尚未套用最新 migration，請先執行 B 的 migration";
   return error.message?.match(/名額已滿|已停止招募|出發時間已過|限同性別|不能加入自己建立的團|行程不存在|無法開團|請先完成初次設定/)?.[0] ?? "操作失敗，請稍後再試";
 }
 
@@ -75,9 +78,9 @@ async function loadTripViews(rows: TripRow[]): Promise<Result<{ trips: TripView[
     .in("trip_id", tripIds);
   if (memberError) return { ok: false, reason: READ_FAILED };
   const allMembers = (memberData ?? []) as MemberRow[];
-  // 我的紀錄要包含「已退出」；成員列表與人數則不含已退出的人。
+  // 我的紀錄要包含已退出、申請中與被拒絕；成員列表與人數只算真正在團內的人。
   const myRows = new Map(allMembers.filter((member) => member.user_id === userId).map((member) => [member.trip_id, member]));
-  const members = allMembers.filter((member) => member.status !== "left");
+  const members = allMembers.filter((member) => IN_TRIP.includes(member.status));
   const userIds = [...new Set([...rows.map((trip) => trip.host_id), ...members.map((member) => member.user_id)])];
   const { data: nameData, error: nameError } = await supabase.from("profile_names").select("id,nickname").in("id", userIds);
   if (nameError) return { ok: false, reason: READ_FAILED };
@@ -157,7 +160,39 @@ export async function getTrip(id: string): Promise<Result<{ trip: TripView | nul
   return result.ok ? { ok: true, trip: result.trips[0] ?? null } : result;
 }
 
-/** 行程的成員（未退出，含主揪）。 */
+/** 申請中的人，先申請的在前（給主揪審核用）。 */
+export async function listApplicants(tripId: string): Promise<Result<{ applicants: MemberView[] }>> {
+  const { supabase, userId } = await currentUser();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  if (!userId) return { ok: false, reason: "請先登入再查看申請" };
+  const { data, error } = await supabase
+    .from("trip_members")
+    .select("trip_id,user_id,role,status")
+    .eq("trip_id", tripId)
+    .eq("status", "pending")
+    .order("joined_at", { ascending: true });
+  if (error) return { ok: false, reason: READ_FAILED };
+  const rows = (data ?? []) as MemberRow[];
+  if (rows.length === 0) return { ok: true, applicants: [] };
+  const { data: nameData, error: nameError } = await supabase
+    .from("profile_names")
+    .select("id,nickname")
+    .in("id", rows.map((row) => row.user_id));
+  if (nameError) return { ok: false, reason: READ_FAILED };
+  const names = new Map(((nameData ?? []) as NameRow[]).map((profile) => [profile.id, profile.nickname || "（未設定）"]));
+  return {
+    ok: true,
+    applicants: rows.map((row) => ({
+      userId: row.user_id,
+      nickname: names.get(row.user_id) ?? "（未設定）",
+      role: row.role,
+      status: row.status,
+      isMe: row.user_id === userId,
+    })),
+  };
+}
+
+/** 行程的成員（已加入、已完成、未到場，含主揪）。 */
 export async function getTripMembers(id: string): Promise<Result<{ members: MemberView[] }>> {
   const result = await getTrip(id);
   return result.ok ? { ok: true, members: result.trip?.members ?? [] } : result;
@@ -191,22 +226,37 @@ export async function createTrip(input: NewTripInput): Promise<Result<{ id: stri
   }
 }
 
-/** 加團。資料庫函式在同一交易中鎖定行程列並檢查所有加入條件。 */
-export async function joinTrip(id: string): Promise<Result> {
+async function runAction(name: string, args: Record<string, string>, fallback: string): Promise<Result> {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   try {
-    const { data, error } = await supabase.rpc("join_trip", { p_trip_id: id });
+    const { data, error } = await supabase.rpc(name, args);
     if (error) return { ok: false, reason: explain(error) };
     const result = data as RpcResponse | null;
-    if (!result?.ok) {
-      // 被拒絕代表畫面資料可能過時（例如剛好滿團），重新讀取讓人數與按鈕更新。
-      emitDataChanged();
-      return { ok: false, reason: result?.reason ?? "加入失敗，請稍後再試" };
-    }
+    // 失敗也重新讀取：畫面資料可能已過時（例如剛好滿團、申請已被處理）。
     emitDataChanged();
-    return { ok: true };
+    return result?.ok ? { ok: true } : { ok: false, reason: result?.reason ?? fallback };
   } catch {
     return { ok: false, reason: "連線失敗，請檢查網路後再試" };
   }
+}
+
+/** 申請加團（成為 pending，不佔名額）。資料庫鎖定行程列並檢查條件。 */
+export function joinTrip(id: string): Promise<Result> {
+  return runAction("join_trip", { p_trip_id: id }, "申請失敗，請稍後再試");
+}
+
+/** 申請者撤回自己的申請（pending → left）。 */
+export function withdrawApplication(id: string): Promise<Result> {
+  return runAction("withdraw_application", { p_trip_id: id }, "撤回失敗，請稍後再試");
+}
+
+/** 主揪同意申請；名額在此時才檢查。 */
+export function approveMember(tripId: string, userId: string): Promise<Result> {
+  return runAction("approve_member", { p_trip_id: tripId, p_user_id: userId }, "同意失敗，請稍後再試");
+}
+
+/** 主揪拒絕申請；被拒絕的人不能再申請同一團。 */
+export function rejectMember(tripId: string, userId: string): Promise<Result> {
+  return runAction("reject_member", { p_trip_id: tripId, p_user_id: userId }, "拒絕失敗，請稍後再試");
 }

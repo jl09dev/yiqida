@@ -1,10 +1,12 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { JoinAction, TripInfo } from "@/components/Trip";
-import { Card, Empty, Splash, TopBar } from "@/components/ui";
+import { useState } from "react";
+import { JoinAction, TripInfo, ratingText, useRatings } from "@/components/Trip";
+import { Button, Card, Empty, Splash, TopBar, toast } from "@/components/ui";
 import { useData, useNow } from "@/lib/data/hooks";
-import { getTrip } from "@/lib/data/trips";
+import { approveMember, getTrip, listApplicants, rejectMember } from "@/lib/data/trips";
+import type { Result, TripView } from "@/lib/data/types";
 
 export default function TripDetail() {
   const { id } = useParams<{ id: string }>();
@@ -18,7 +20,9 @@ export default function TripDetail() {
         <TopBar title="行程明細" back="/" />
         <div className="space-y-3 p-4">
           <Empty>{error ?? "目前無法讀取行程"}</Empty>
-          <button className="w-full rounded-xl border border-line bg-white py-2.5 text-sm" onClick={reload}>重新載入</button>
+          <Button block variant="secondary" onClick={reload}>
+            重新載入
+          </Button>
         </div>
       </div>
     );
@@ -28,16 +32,77 @@ export default function TripDetail() {
   return (
     <div className="flex flex-col">
       <TopBar title={trip?.destination ?? "行程明細"} back="/" />
-      <div className="p-4">
+      <div className="space-y-4 p-4">
         {trip ? (
-          <Card className="space-y-5">
-            <TripInfo trip={trip} now={now} />
-            <JoinAction trip={trip} now={now} />
-          </Card>
+          <>
+            <Card className="space-y-5">
+              <TripInfo trip={trip} now={now} />
+              <JoinAction trip={trip} now={now} />
+            </Card>
+            {trip.myRole === "host" && trip.status === "recruiting" && <Applicants trip={trip} />}
+          </>
         ) : (
           <Empty>找不到這個行程</Empty>
         )}
       </div>
     </div>
+  );
+}
+
+/** 主揪審核申請：看平均評分後同意或拒絕；名額由資料庫在同意時檢查 */
+function Applicants({ trip }: { trip: TripView }) {
+  const { data, error } = useData(() => listApplicants(trip.id), [trip.id]);
+  const applicants = data?.applicants ?? [];
+  const ratings = useRatings(applicants.map((a) => a.userId));
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const full = trip.memberCount >= trip.maxMembers;
+
+  async function decide(userId: string, action: () => Promise<Result>, done: string) {
+    setBusyId(userId);
+    const r = await action();
+    setBusyId(null);
+    toast(r.ok ? done : r.reason);
+  }
+
+  return (
+    <Card className="space-y-3">
+      <div className="flex items-baseline justify-between">
+        <h2 className="font-semibold">申請者</h2>
+        <span className="text-xs text-muted">
+          {full ? "名額已滿" : `還有 ${trip.maxMembers - trip.memberCount} 個名額`}
+        </span>
+      </div>
+      {!data ? (
+        <p className="text-sm text-muted">{error ?? "讀取中…"}</p>
+      ) : applicants.length === 0 ? (
+        <p className="text-sm text-muted">目前沒有申請</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {applicants.map((a) => (
+            <li key={a.userId} className="flex items-center gap-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="truncate">{a.nickname}</div>
+                <div className="text-xs text-muted tabular-nums">{ratingText(ratings.get(a.userId)) || " "}</div>
+              </div>
+              <Button
+                variant="secondary"
+                className="h-9 px-3 text-sm"
+                disabled={busyId !== null}
+                onClick={() => decide(a.userId, () => rejectMember(trip.id, a.userId), `已拒絕 ${a.nickname}`)}
+              >
+                拒絕
+              </Button>
+              <Button
+                className="h-9 px-3 text-sm"
+                disabled={busyId !== null || full}
+                onClick={() => decide(a.userId, () => approveMember(trip.id, a.userId), `${a.nickname} 已加入`)}
+              >
+                同意
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
