@@ -5,6 +5,7 @@ import type { Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useRef } from "react";
 import { NCCU_COORD } from "@/lib/data/types";
 import { TILE_ATTRIBUTION, TILE_URL } from "./MapView";
+import { addLocateControl } from "./B/locate";
 
 /** 開團用：在地圖上點一下設定下車位置，圓點可拖曳微調 */
 export function MapPicker({ value, onChange }: { value: [number, number] | null; onChange: (coord: [number, number]) => void }) {
@@ -12,6 +13,7 @@ export function MapPicker({ value, onChange }: { value: [number, number] | null;
   const map = useRef<LeafletMap | null>(null);
   const marker = useRef<Marker | null>(null);
   const change = useRef(onChange);
+  const stopLocate = useRef<(() => void) | null>(null);
   const lat = value?.[0];
   const lng = value?.[1];
 
@@ -30,6 +32,7 @@ export function MapPicker({ value, onChange }: { value: [number, number] | null;
         L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).addTo(map.current);
         L.control.zoom({ position: "bottomright" }).addTo(map.current);
         map.current.on("click", (e) => change.current([e.latlng.lat, e.latlng.lng]));
+        stopLocate.current = addLocateControl(L, map.current, "topright");
       }
 
       if (lat === undefined || lng === undefined) return;
@@ -54,6 +57,8 @@ export function MapPicker({ value, onChange }: { value: [number, number] | null;
 
   useEffect(
     () => () => {
+      stopLocate.current?.();
+      stopLocate.current = null;
       map.current?.remove();
       map.current = null;
       marker.current = null;

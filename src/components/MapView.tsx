@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import type { LayerGroup, Map as LeafletMap, Marker } from "leaflet";
 import { useEffect, useRef } from "react";
 import { NCCU_COORD } from "@/lib/data/types";
+import { addLocateControl } from "./B/locate";
 
 export const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
@@ -31,6 +32,7 @@ export function MapView({
   const map = useRef<LeafletMap | null>(null);
   const layer = useRef<LayerGroup | null>(null);
   const pins = useRef(new Map<string, Marker>());
+  const stopLocate = useRef<(() => void) | null>(null);
   const handlers = useRef({ onSelect, onBackground });
   const selectedRef = useRef(selected);
   const signature = JSON.stringify(markers);
@@ -57,6 +59,8 @@ export function MapView({
         L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).addTo(map.current);
         map.current.on("click", () => handlers.current.onBackground());
         layer.current = L.layerGroup().addTo(map.current);
+        // 左下角，高度和右下的「開團」按鈕對齊，避開上方篩選列與下方團數提示
+        stopLocate.current = addLocateControl(L, map.current, "bottomleft", 64);
       }
 
       const group = layer.current!;
@@ -99,6 +103,8 @@ export function MapView({
 
   useEffect(
     () => () => {
+      stopLocate.current?.();
+      stopLocate.current = null;
       map.current?.remove();
       map.current = null;
       layer.current = null;
