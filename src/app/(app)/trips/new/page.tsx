@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MapPicker } from "@/components/MapPicker";
 import { Button, Chip, Field, Splash, TopBar, cx, inputClass, toast } from "@/components/ui";
 import { hhmm, toLocalInput } from "@/lib/format";
 import { useNow } from "@/lib/data/hooks";
 import { createTrip } from "@/lib/data/trips";
 import { DESTINATION_QUICK, MAX_ADVANCE_DAYS, PICKUPS, placeOf, type Coord, type GenderPref, type PickupId } from "@/lib/data/types";
+import { placeNameAt, searchPlaces, type PlaceResult } from "./places";
 
 export default function NewTripPage() {
   const now = useNow();
@@ -23,6 +24,12 @@ export default function NewTripPage() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [places, setPlaces] = useState<PlaceResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [lookingUp, setLookingUp] = useState(false);
+  /** 只採用最後一次點地圖的反查結果 */
+  const lookup = useRef(0);
 
   if (!now) return <Splash />;
 
@@ -42,6 +49,41 @@ export default function NewTripPage() {
       setDestCoord(place.coord);
       if (force) setPinnedByHand(false);
     }
+  }
+
+  /** 按「搜尋」才查詢（Nominatim 不允許邊打字邊查） */
+  async function search() {
+    if (searching) return;
+    setSearching(true);
+    setSearchError("");
+    setPlaces([]);
+    const r = await searchPlaces(destination);
+    setSearching(false);
+    if (r.ok) setPlaces(r.places);
+    else setSearchError(r.reason);
+  }
+
+  function choosePlace(place: PlaceResult) {
+    setDestination(place.name);
+    setDestCoord(place.coord);
+    setPinnedByHand(true);
+    setPlaces([]);
+  }
+
+  /** 點地圖或拖曳圖釘；目的地還沒填時自動填入反查的地名 */
+  async function pinOnMap(coord: Coord) {
+    setDestCoord(coord);
+    setPinnedByHand(true);
+    setPlaces([]);
+    setSearchError("");
+    if (destination.trim()) return;
+    const id = ++lookup.current;
+    setLookingUp(true);
+    const name = await placeNameAt(coord);
+    if (id !== lookup.current) return;
+    setLookingUp(false);
+    // 查詢期間使用者若已自己輸入，就不覆蓋
+    if (name) setDestination((current) => (current.trim() ? current : name));
   }
 
   return (
@@ -79,8 +121,40 @@ export default function NewTripPage() {
 
         <div className="space-y-2">
           <Field label="目的地">
-            <input className={inputClass} placeholder="例如：臺北車站東三門" value={destination} onChange={(e) => changeDestination(e.target.value)} maxLength={30} />
+            <div className="flex gap-2">
+              <input
+                className={cx(inputClass, "min-w-0 flex-1")}
+                placeholder="例如：臺北車站東三門"
+                value={destination}
+                onChange={(e) => changeDestination(e.target.value)}
+                onKeyDown={(e) => {
+                  // 在目的地欄按 Enter 是搜尋，不是送出開團
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void search();
+                  }
+                }}
+                enterKeyHint="search"
+                maxLength={30}
+              />
+              <Button type="button" variant="secondary" className="shrink-0" disabled={searching || !destination.trim()} onClick={() => void search()}>
+                {searching ? "搜尋中…" : "搜尋"}
+              </Button>
+            </div>
           </Field>
+          {searchError && <p className="text-sm font-medium">{searchError}</p>}
+          {places.length > 0 && (
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
+              {places.map((place) => (
+                <li key={`${place.coord[0]},${place.coord[1]}`}>
+                  <button type="button" className="w-full px-3 py-2.5 text-left hover:bg-zinc-50 active:bg-zinc-100" onClick={() => choosePlace(place)}>
+                    <span className="block truncate">{place.name}</span>
+                    {place.address && <span className="block truncate text-xs text-muted">{place.address}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex gap-2">
             {DESTINATION_QUICK.map((d) => (
               <Chip key={d} active={destination === d} onClick={() => changeDestination(d, true)}>
@@ -88,14 +162,10 @@ export default function NewTripPage() {
               </Chip>
             ))}
           </div>
-          <MapPicker
-            value={destCoord}
-            onChange={(c) => {
-              setDestCoord(c);
-              setPinnedByHand(true);
-            }}
-          />
-          <p className="text-xs text-muted">{destCoord ? "已設定下車位置，可以再點地圖或拖曳圓點調整" : "在地圖上點一下，設定下車位置"}</p>
+          <MapPicker value={destCoord} onChange={(c) => void pinOnMap(c)} />
+          <p className="text-xs text-muted">
+            {lookingUp ? "正在查詢這個位置的地名…" : destCoord ? "已設定下車位置，可以再點地圖或拖曳圓點調整" : "在地圖上點一下，或輸入目的地後按搜尋"}
+          </p>
         </div>
 
         <Field label="出發時間" hint={`只能選擇現在到 ${MAX_ADVANCE_DAYS} 天後的時間（最晚 ${monthDayTime(latest)}）`}>
