@@ -50,11 +50,15 @@ export default function LoginPage() {
     sending.current = true;
     setError("");
     setBusy(true);
-    startCooldown();
     try {
       const r = await sendOtp(email);
-      if (!r.ok) setError(r.reason);
-      else setStep("code");
+      if (!r.ok) {
+        setError(r.reason);
+        if (r.status === 429 || r.reason.includes("操作太頻繁")) startCooldown();
+      } else {
+        startCooldown();
+        setStep("code");
+      }
     } catch {
       setError("寄送失敗，請稍後再試");
     } finally {

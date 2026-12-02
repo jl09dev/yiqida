@@ -18,7 +18,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const me = auth.status === "signedIn" ? auth.profile : null;
   const onboarded = !!me?.termsAcceptedAt;
   const unread = useAppNotifications(onboarded && me ? me.id : null, pathname, (notice) => {
-    toast(notice.text, { position: "top", href: `/trips/${notice.tripId}/chat` });
+    toast(notice.text, { position: "top", href: notice.href });
   });
   const pendingData = useData(() => (me ? pendingReviewTrips() : Promise.resolve({ ok: true as const, trips: [] })), [me?.id]);
 

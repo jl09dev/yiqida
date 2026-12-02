@@ -7,8 +7,9 @@ import { onDataChanged } from "./hooks";
 
 type Row = Record<string, unknown>;
 type Change = RealtimePostgresChangesPayload<Row>;
-type Notice = { tripId: string; text: string };
-type Unread = Record<string, number>;
+type NoticeKind = "chat" | "trip";
+type Notice = { tripId: string; text: string; href: string; kind: NoticeKind };
+type Unread = Record<string, { chat: number; trip: number }>;
 const EMPTY: Unread = {};
 const memberStatuses = new Set(["joined", "completed", "no_show"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,23 +31,42 @@ function createUnreadStore(userId: string | null) {
       try {
         const raw = JSON.parse(localStorage.getItem(key) ?? "null");
         if (raw && typeof raw.counts === "object" && raw.counts !== null) {
-          counts = Object.fromEntries(Object.entries(raw.counts).filter(([id, n]) => uuid.test(id) && Number.isSafeInteger(n) && Number(n) > 0)) as Unread;
+          counts = {};
+          for (const [id, value] of Object.entries(raw.counts)) {
+            if (!uuid.test(id)) continue;
+            // 相容舊版總數：無法回推種類，保留為聊天室未讀。
+            const saved = typeof value === "number" ? { chat: value, trip: 0 } : value;
+            if (!saved || typeof saved !== "object" || !("chat" in saved) || !("trip" in saved)) continue;
+            const { chat, trip } = saved;
+            if (typeof chat === "number" && typeof trip === "number" && Number.isSafeInteger(chat) && Number.isSafeInteger(trip) && chat >= 0 && trip >= 0) {
+              counts[id] = { chat: Math.min(9999, chat), trip: Math.min(9999, trip) };
+            }
+          }
           if (Array.isArray(raw.seen)) raw.seen.filter((id: unknown) => typeof id === "string").slice(-500).forEach((id: string) => seen.add(id));
         }
       } catch { counts = EMPTY; }
       listeners.forEach((listener) => listener());
     },
-    record(tripId: string, eventId: string, reading: boolean) {
+    record(tripId: string, eventId: string, reading: boolean, kind: NoticeKind) {
       if (seen.has(eventId)) return false;
       seen.add(eventId);
       if (seen.size > 500) seen.delete(seen.values().next().value!);
-      if (!reading) counts = { ...counts, [tripId]: Math.min(9999, (counts[tripId] ?? 0) + 1) };
+      if (!reading) {
+        const previous = counts[tripId] ?? { chat: 0, trip: 0 };
+        counts = { ...counts, [tripId]: { ...previous, [kind]: Math.min(9999, previous[kind] + 1) } };
+      }
       publish();
       return !reading;
     },
-    clear(tripId: string) {
-      if (!counts[tripId]) return;
-      counts = Object.fromEntries(Object.entries(counts).filter(([id]) => id !== tripId));
+    clearPath(pathname: string) {
+      const match = /^\/trips\/([^/]+)(\/chat)?\/?$/.exec(pathname);
+      if (!match) return;
+      const [, tripId, chatPage] = match;
+      const previous = counts[tripId];
+      if (!previous || (!chatPage && !previous.trip)) return;
+      counts = { ...counts };
+      if (chatPage || !previous.chat) delete counts[tripId];
+      else counts[tripId] = { chat: previous.chat, trip: 0 };
       publish();
     },
   };
@@ -96,17 +116,23 @@ export function subscribeNotifications(userId: string, receive: (notice: Notice,
       // 每次重新確認本人資格，退出／被拒絕後不靠過期的快取授權。
       const mine = await db!.from("trip_members").select("status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
       if (!stopped && !mine.error && memberStatuses.has(mine.data?.status)) {
-        receive({ tripId, text: "團內有新訊息，點此查看" }, eventId);
+        receive({ tripId, text: "團內有新訊息，點此查看", href: `/trips/${tripId}/chat`, kind: "chat" }, eventId);
       }
     } else if (change.table === "trip_members" && typeof row.user_id === "string" && typeof row.status === "string") {
       const key = `${tripId}:${row.user_id}`;
       const previous = memberships.get(key);
       memberships.set(key, row.status);
-      if (row.user_id === userId) { own.set(tripId, row.status); await refresh(); }
+      if (row.user_id === userId) {
+        own.set(tripId, row.status);
+        if (previous === "pending" && (row.status === "joined" || row.status === "rejected")) {
+          receive({ tripId, text: row.status === "joined" ? "主揪已同意你的申請" : "主揪未同意這次申請", href: `/trips/${tripId}`, kind: "trip" }, eventId);
+        }
+        await refresh();
+      }
       // 重新申請是 UPDATE；同一個 pending 的重送不重複提醒。
       if (row.user_id !== userId && row.status === "pending" && (change.eventType === "INSERT" || previous !== "pending")) {
         const hosted = await db!.from("trips").select("id").eq("id", tripId).eq("host_id", userId).maybeSingle();
-        if (!stopped && !hosted.error && hosted.data) receive({ tripId, text: "你的行程有新申請，請到行程明細查看" }, eventId);
+        if (!stopped && !hosted.error && hosted.data) receive({ tripId, text: "你的行程有新申請，請到行程明細查看", href: `/trips/${tripId}`, kind: "trip" }, eventId);
       }
     } else if (change.table === "trips" && typeof row.status === "string" && typeof row.host_id === "string") {
       const previous = trips.get(tripId)?.status;
@@ -114,7 +140,7 @@ export function subscribeNotifications(userId: string, receive: (notice: Notice,
       if (previous && previous !== row.status) {
         const mine = await db!.from("trip_members").select("status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
         if (!stopped && !mine.error && (memberStatuses.has(mine.data?.status) || row.host_id === userId)) {
-          receive({ tripId, text: "你參與的行程狀態已更新" }, eventId);
+          receive({ tripId, text: "你參與的行程狀態已更新", href: `/trips/${tripId}/chat`, kind: "chat" }, eventId);
         }
       }
     }
@@ -155,19 +181,15 @@ export function useAppNotifications(userId: string | null, pathname: string, onN
   useEffect(() => {
     if (!userId) return;
     store.load();
-    const clearCurrent = () => {
-      const tripId = /^\/trips\/([^/]+)\/chat\/?$/.exec(current.current.pathname)?.[1];
-      if (tripId) store.clear(tripId);
-    };
-    clearCurrent();
+    store.clearPath(current.current.pathname);
     return subscribeNotifications(userId, (notice, eventId) => {
-      const reading = current.current.pathname === `/trips/${notice.tripId}/chat` || current.current.pathname === `/trips/${notice.tripId}/chat/`;
-      if (store.record(notice.tripId, eventId, reading)) current.current.onNotice(notice);
+      const path = current.current.pathname.replace(/\/$/, "");
+      const reading = path === `/trips/${notice.tripId}/chat` || (notice.kind === "trip" && path === notice.href);
+      if (store.record(notice.tripId, eventId, reading, notice.kind)) current.current.onNotice(notice);
     });
   }, [userId, store]);
   useEffect(() => {
-    const tripId = /^\/trips\/([^/]+)\/chat\/?$/.exec(pathname)?.[1];
-    if (tripId) store.clear(tripId);
+    store.clearPath(pathname);
   }, [pathname, store]);
-  return Object.values(counts).reduce((total, count) => total + count, 0);
+  return Object.values(counts).reduce((total, count) => total + count.chat + count.trip, 0);
 }
