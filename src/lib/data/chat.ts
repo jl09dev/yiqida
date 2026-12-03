@@ -139,6 +139,7 @@ export async function listMessages(tripId: string): Promise<Result<{ messages: M
     .select("id,trip_id,sender_id,content,created_at")
     .eq("trip_id", tripId)
     .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
     .returns<MessageRow[]>();
   if (error) return { ok: false, reason: `讀取聊天室訊息失敗（${error.message}）` };
 
