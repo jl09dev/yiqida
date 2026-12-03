@@ -34,7 +34,7 @@ export default function AdminPage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-7 z-20 border-b border-line bg-white/95 px-4 py-4 backdrop-blur">
+      <header className="sticky top-(--banner-h) z-20 border-b border-line bg-white/95 px-4 py-4 backdrop-blur">
         <h1 className="text-xl font-bold">管理後台</h1>
         <p className="text-xs text-muted">只有管理者帳號看得到這頁</p>
       </header>

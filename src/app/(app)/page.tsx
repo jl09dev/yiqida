@@ -100,7 +100,7 @@ export default function HomePage() {
   if (view === "list") {
     return (
       <div className="flex flex-col">
-        <header className="sticky top-7 z-20 space-y-2.5 border-b border-line bg-white px-4 pt-4 pb-3">
+        <header className="sticky top-(--banner-h) z-20 space-y-2.5 border-b border-line bg-white px-4 pt-4 pb-3">
           <div className="flex items-center gap-2">
             <h1 className="flex-1 text-xl font-bold">找團</h1>
             <button onClick={() => setView("map")} className="h-9 rounded-full border border-line px-4 text-sm">
