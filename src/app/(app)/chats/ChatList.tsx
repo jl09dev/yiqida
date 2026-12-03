@@ -6,9 +6,10 @@ import { Empty, Splash, StatusBadge, TopBar } from "@/components/ui";
 import { tripTime } from "@/lib/format";
 import { listMyChats, subscribeChatList, type ChatSummary } from "@/lib/data/chat";
 import { useData, useNow } from "@/lib/data/hooks";
+import type { Unread } from "@/lib/data/notifications";
 
-/** page.tsx 待 A 匯出 useUnreadByTrip() 後傳入同一份未讀狀態。 */
-export default function ChatList({ unread }: { unread: Record<string, { chat: number; trip: number }> }) {
+/** 共用 layout 的未讀狀態，只顯示聊天計數；清除由 layout 處理。 */
+export default function ChatList({ unread }: { unread: Unread }) {
   const now = useNow();
   const { data, loading, error, reload } = useData(listMyChats, []);
   useEffect(() => subscribeChatList(), []);
