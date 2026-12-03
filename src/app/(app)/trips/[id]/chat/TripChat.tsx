@@ -85,6 +85,7 @@ export default function TripChat() {
   }
 
   const isHost = trip.myRole === "host";
+  const expired = trip.status === "recruiting" && Date.parse(trip.departAt) < now;
   const members = trip.members.filter((m) => ["joined", "completed", "no_show"].includes(m.status));
   const arrivalById = new Map((arrivals.data?.members ?? []).map((m) => [m.userId, m]));
   const joined = (arrivals.data?.members ?? []).filter((m) => m.status === "joined");
@@ -142,7 +143,7 @@ export default function TripChat() {
       <div className="border-b border-line bg-white px-4 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm">
-            <StatusBadge status={trip.status} />
+            {expired ? <span className="rounded-full bg-zinc-100 px-2 py-1 text-xs text-muted">已過出發時間</span> : <StatusBadge status={trip.status} />}
             {isHost && <span className="text-xs text-muted">你是主揪</span>}
           </div>
           {!isHost && (trip.status === "recruiting" || trip.status === "closed") && (
@@ -151,6 +152,12 @@ export default function TripChat() {
             </button>
           )}
         </div>
+        {expired && (
+          <div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-100 p-3 text-sm">
+            <span>已過出發時間，行程還沒停止招募</span>
+            {isHost && <Button variant="danger" className="h-9 text-sm" onClick={() => setSheet("cancel")}>取消行程</Button>}
+          </div>
+        )}
         {isHost && (
           <div className="mt-2 flex gap-2">
             {trip.status === "recruiting" && (
@@ -174,7 +181,7 @@ export default function TripChat() {
                 標記完成
               </Button>
             )}
-            {(trip.status === "recruiting" || trip.status === "closed") && (
+            {!expired && (trip.status === "recruiting" || trip.status === "closed") && (
               <Button variant="danger" className="h-9 text-sm" onClick={() => setSheet("cancel")}>
                 取消行程
               </Button>

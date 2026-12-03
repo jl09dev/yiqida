@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Splash, cx, toast } from "@/components/ui";
-import { useAuth } from "@/lib/data/auth";
+import { safeNextPath, useAuth, withNext } from "@/lib/data/auth";
 import { useData, useHydrated } from "@/lib/data/hooks";
 import { useAppNotifications } from "@/lib/data/notifications";
 import { pendingReviewTrips } from "@/lib/data/reviews";
@@ -23,8 +23,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const pendingData = useData(() => (me ? pendingReviewTrips() : Promise.resolve({ ok: true as const, trips: [] })), [me?.id]);
 
   useEffect(() => {
-    if (auth.status === "signedOut") router.replace("/login");
-    else if (me && !onboarded) router.replace("/onboarding");
+    // 帶上原本的網址（含 query string），登入或完成初次設定後回到這裡（例如別人分享的邀請連結）
+    const here = safeNextPath(window.location.pathname + window.location.search);
+    if (auth.status === "signedOut") router.replace(withNext("/login", here));
+    else if (me && !onboarded) router.replace(withNext("/onboarding", here));
   }, [auth.status, me, onboarded, router]);
 
   // 伺服器預先渲染時照樣渲染子頁面（子頁面自己會顯示載入中）；瀏覽器端等登入狀態確定才顯示

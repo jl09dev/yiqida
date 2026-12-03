@@ -6,7 +6,6 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { syncMe } from "@/lib/store";
 import { getSupabase } from "@/lib/supabase/client";
 import { NCCU_EMAIL, NCCU_EMAIL_HINT, type Gender, type MyProfile, type Result } from "./types";
 
@@ -140,9 +139,6 @@ async function loadProfile() {
   const r = await getMyProfile();
   if (!r.ok || !r.profile) return set({ status: "signedOut" });
   const p = r.profile;
-  // 還沒接 Supabase 的頁面用假資料，把真實登入者放進假資料裡當作「我」（第 2 階段整合後移除）
-  if (p.termsAcceptedAt && p.gender)
-    syncMe({ email: p.email, nickname: p.nickname ?? "", gender: p.gender, termsAcceptedAt: p.termsAcceptedAt, isAdmin: p.isAdmin });
   set({ status: "signedIn", profile: p });
 }
 
@@ -175,4 +171,42 @@ export function useAuth(): AuthState {
 /** 個人資料有變動（例如完成初次設定）後重新讀取 */
 export async function refreshProfile() {
   if (state.status === "signedIn") await loadProfile();
+}
+
+// ---- 登入後回到原本的頁面（?next=） ----
+
+const NEXT_BASE = "https://yiqida.invalid";
+
+/**
+ * 把 ?next= 的值轉成安全的站內路徑（含 query string）。
+ * 只接受以單一 / 開頭的站內路徑；外部網址、//、\、javascript: 等一律回首頁，
+ * 也不回到登入頁或初次設定頁（避免繞圈）。
+ */
+export function safeNextPath(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/";
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return "/";
+  try {
+    const url = new URL(raw, NEXT_BASE);
+    if (url.origin !== NEXT_BASE) return "/";
+    if (/^\/(login|onboarding)(\/|$)/.test(url.pathname)) return "/";
+    return url.pathname + url.search;
+  } catch {
+    return "/";
+  }
+}
+
+/** 在網址後面加上 ?next=；回首頁時不加 */
+export function withNext(path: string, next: string): string {
+  return next === "/" ? path : `${path}?next=${encodeURIComponent(next)}`;
+}
+
+const noopSubscribe = () => () => {};
+
+/** 目前網址 ?next= 指向的安全站內路徑（伺服器端與沒有 next 時為 "/"） */
+export function useNextPath(): string {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => safeNextPath(new URLSearchParams(window.location.search).get("next")),
+    () => "/",
+  );
 }
