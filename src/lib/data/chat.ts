@@ -7,7 +7,49 @@
 
 import { getSupabase } from "@/lib/supabase/client";
 import { emitDataChanged } from "./hooks";
-import type { ArrivalMethod, MemberView, MessageView, Result } from "./types";
+import type { ArrivalMethod, MemberView, MessageView, Result, TripView } from "./types";
+
+/** 聊天列表專用投影，不改動共用 TripView。 */
+export type ChatSummary = Pick<TripView, "id" | "destination" | "departAt" | "status"> & {
+  lastMessage: { content: string; createdAt: string } | null;
+  updatedAt: string;
+};
+
+export async function listMyChats(): Promise<Result<{ chats: ChatSummary[] }>> {
+  const db = getSupabase();
+  if (!db) return { ok: false, reason: NOT_CONFIGURED };
+  const { data: { user }, error: authError } = await db.auth.getUser();
+  if (authError || !user) return { ok: false, reason: "請先登入" };
+  const { data, error } = await db.rpc("list_my_chats");
+  if (error) return { ok: false, reason: error.code === "PGRST202" || error.code === "42883"
+    ? "聊天列表服務尚未更新，請聯絡主揪或管理者" : "聊天列表讀取失敗，請稍後重試" };
+  const rows = (data ?? []) as { trip_id: string; destination: string; depart_at: string; status: TripView["status"]; last_content: string | null; last_created_at: string | null; updated_at: string }[];
+  return { ok: true, chats: rows.map((row) => ({
+    id: row.trip_id, destination: row.destination, departAt: row.depart_at, status: row.status,
+    updatedAt: row.updated_at,
+    lastMessage: row.last_content !== null && row.last_created_at !== null
+      ? { content: row.last_content, createdAt: row.last_created_at } : null,
+  })) };
+}
+
+/** RLS 篩選事件；建立／重連成功後補讀，避免列表漏掉連線前的訊息。 */
+export function subscribeChatList(): () => void {
+  const db = getSupabase();
+  if (!db) return () => {};
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const refresh = () => {
+    if (stopped || timer) return;
+    timer = setTimeout(() => { timer = undefined; if (!stopped) emitDataChanged(); }, 300);
+  };
+  const channel = db.channel(`chat-list:${crypto.randomUUID()}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, refresh)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trips" }, refresh)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "trip_members" }, refresh)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trip_members" }, refresh)
+    .subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
+  return () => { stopped = true; clearTimeout(timer); void db.removeChannel(channel); };
+}
 
 const NOT_CONFIGURED = "尚未設定 Supabase 金鑰，暫時無法使用（請檢查 .env.local）";
 
