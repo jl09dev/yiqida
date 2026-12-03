@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, Field, Splash, VerifiedBadge, cx, inputClass } from "@/components/ui";
-import { completeOnboarding, signOut, useAuth } from "@/lib/data/auth";
+import { completeOnboarding, signOut, useAuth, useNextPath, withNext } from "@/lib/data/auth";
 
 type Gender = "male" | "female";
 
@@ -17,7 +17,10 @@ export default function OnboardingPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const redirect = auth.status === "signedOut" ? "/login" : auth.status === "signedIn" && auth.profile.termsAcceptedAt ? "/" : null;
+  // 完成設定後回到原本要去的頁面（?next=）；被登出時把 next 帶回登入頁
+  const nextPath = useNextPath();
+  const redirect =
+    auth.status === "signedOut" ? withNext("/login", nextPath) : auth.status === "signedIn" && auth.profile.termsAcceptedAt ? nextPath : null;
   useEffect(() => {
     if (redirect) router.replace(redirect);
   }, [redirect, router]);
@@ -37,7 +40,7 @@ export default function OnboardingPage() {
       setBusy(false);
       return setError(r.reason);
     }
-    // 讀到新的 profile 後，上面的 effect 會導到首頁
+    // 讀到新的 profile 後，上面的 effect 會導到原本要去的頁面
   }
 
   return (

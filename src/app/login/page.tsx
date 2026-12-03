@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Splash, inputClass } from "@/components/ui";
-import { DEV_LOGIN_ENABLED, devSignInWithPassword, sendOtp, useAuth, verifyOtp } from "@/lib/data/auth";
+import { DEV_LOGIN_ENABLED, devSignInWithPassword, sendOtp, useAuth, useNextPath, verifyOtp, withNext } from "@/lib/data/auth";
 
 export default function LoginPage() {
   const auth = useAuth();
@@ -25,8 +25,9 @@ export default function LoginPage() {
     [],
   );
 
-  // 已登入：依是否完成初次設定決定去哪一頁
-  const next = auth.status === "signedIn" ? (auth.profile.termsAcceptedAt ? "/" : "/onboarding") : null;
+  // 已登入：回到原本要去的頁面（?next=）；還沒完成初次設定就先去設定頁，並把 next 一路帶過去
+  const nextPath = useNextPath();
+  const next = auth.status === "signedIn" ? (auth.profile.termsAcceptedAt ? nextPath : withNext("/onboarding", nextPath)) : null;
   useEffect(() => {
     if (next) router.replace(next);
   }, [next, router]);
