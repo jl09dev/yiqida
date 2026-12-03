@@ -96,6 +96,9 @@ export default function MyTripsPage() {
                     trip.myStatus === "left" ? `/trips/${trip.id}` : trip.status === "completed" ? `/trips/${trip.id}/review` : `/trips/${trip.id}/chat`
                   }
                 />
+                {trip.status === "recruiting" && new Date(trip.departAt).getTime() <= now && (
+                  <p className="px-4 pb-3 text-xs text-muted">已過出發時間</p>
+                )}
                 {trip.status === "departed" && trip.myStatus === "joined" && (
                   <Link className="block px-3 pb-3 text-sm underline" href={`/trips/${trip.id}/ride`}>查看即時路線</Link>
                 )}
