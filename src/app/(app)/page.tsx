@@ -10,6 +10,17 @@ import { useData, useNow } from "@/lib/data/hooks";
 import { listOpenTrips } from "@/lib/data/trips";
 import { DESTINATION_QUICK, MAX_ADVANCE_DAYS, PICKUPS, placeOf, type PickupId, type TripView } from "@/lib/data/types";
 
+/** 找不到合適的團時，唯一額外的開團入口（其他時候只用下方導覽列） */
+function NewTripLink() {
+  return (
+    <p className="text-center text-sm">
+      <Link href="/trips/new" className="text-muted underline underline-offset-4">
+        沒有適合的？自己開一團
+      </Link>
+    </p>
+  );
+}
+
 /** 距離在這個範圍內（約 300 公尺）的目的地合併成同一個圓點 */
 const SAME_PLACE = 0.003;
 
@@ -95,9 +106,6 @@ export default function HomePage() {
             <button onClick={() => setView("map")} className="h-9 rounded-full border border-line px-4 text-sm">
               地圖
             </button>
-            <Link href="/trips/new" className="flex h-9 items-center rounded-full bg-brand px-4 text-sm font-medium text-white">
-              開團
-            </Link>
           </div>
           <input className={inputClass} placeholder="搜尋目的地" value={dest} onChange={(e) => setDest(e.target.value)} />
           <div className="flex gap-2">{filters("h-9 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-sm outline-none")}</div>
@@ -112,7 +120,10 @@ export default function HomePage() {
         <div className="space-y-2 p-4">
           <p className="text-xs text-muted">{trips.length} 個招募中的團</p>
           {trips.length === 0 ? (
-            <Empty>目前沒有符合條件的團</Empty>
+            <>
+              <Empty>目前沒有符合條件的團</Empty>
+              <NewTripLink />
+            </>
           ) : (
             <TripList>
               {trips.map((t) => (
@@ -160,20 +171,21 @@ export default function HomePage() {
       </div>
 
       {!cardOpen && (
-        <>
-          <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center">
-            <span className="rounded-full bg-white/95 px-3 py-1.5 text-xs text-muted shadow">
-              {trips.length === 0 ? "目前沒有符合條件的團" : `${trips.length} 個招募中的團，點圓點看資訊`}
-              {offMap.length > 0 && `（另有 ${offMap.length} 團只在列表）`}
-            </span>
-          </div>
-          <Link
-            href="/trips/new"
-            className="absolute right-3 bottom-16 z-10 flex h-12 items-center rounded-full bg-brand px-5 text-[15px] font-medium text-white shadow-lg"
-          >
-            ＋ 開團
-          </Link>
-        </>
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-10 flex justify-center">
+          <span className="pointer-events-auto rounded-full bg-white/95 px-3 py-1.5 text-xs text-muted shadow">
+            {trips.length === 0 ? (
+              <>
+                目前沒有符合條件的團・
+                <Link href="/trips/new" className="text-ink underline underline-offset-4">
+                  自己開一團
+                </Link>
+              </>
+            ) : (
+              `${trips.length} 個招募中的團，點圓點看資訊`
+            )}
+            {offMap.length > 0 && `（另有 ${offMap.length} 團只在列表）`}
+          </span>
+        </div>
       )}
 
       {/* 底部小卡：只佔下方一部分，地圖仍可操作 */}
