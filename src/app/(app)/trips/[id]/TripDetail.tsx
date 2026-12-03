@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { JoinAction, TripInfo, ratingText, useRatings } from "@/components/Trip";
+import { isExpiredRecruiting, JoinAction, TripInfo, ratingText, useRatings } from "@/components/Trip";
 import { Button, Card, Empty, Splash, TopBar, toast } from "@/components/ui";
 import { useData, useNow } from "@/lib/data/hooks";
 import { approveMember, getTrip, listApplicants, rejectMember, subscribeTripChanges } from "@/lib/data/trips";
@@ -41,7 +41,7 @@ export default function TripDetail() {
               <TripInfo trip={trip} now={now} />
               <JoinAction trip={trip} now={now} />
             </Card>
-            {trip.myRole === "host" && trip.status === "recruiting" && <Applicants trip={trip} />}
+            {trip.myRole === "host" && trip.status === "recruiting" && <Applicants trip={trip} now={now} />}
           </>
         ) : (
           <Empty>找不到這個行程</Empty>
@@ -52,12 +52,13 @@ export default function TripDetail() {
 }
 
 /** 主揪審核申請：看平均評分後同意或拒絕；名額由資料庫在同意時檢查 */
-function Applicants({ trip }: { trip: TripView }) {
+function Applicants({ trip, now }: { trip: TripView; now: number }) {
   const { data, error } = useData(() => listApplicants(trip.id), [trip.id]);
   const applicants = data?.applicants ?? [];
   const ratings = useRatings(applicants.map((a) => a.userId));
   const [busyId, setBusyId] = useState<string | null>(null);
   const full = trip.memberCount >= trip.maxMembers;
+  const expired = isExpiredRecruiting(trip, now);
 
   async function decide(userId: string, action: () => Promise<Result>, done: string) {
     setBusyId(userId);
@@ -94,13 +95,17 @@ function Applicants({ trip }: { trip: TripView }) {
               >
                 拒絕
               </Button>
-              <Button
-                className="h-9 px-3 text-sm"
-                disabled={busyId !== null || full}
-                onClick={() => decide(a.userId, () => approveMember(trip.id, a.userId), `${a.nickname} 已加入`)}
-              >
-                同意
-              </Button>
+              {expired ? (
+                <span className="max-w-40 text-right text-xs text-muted">已過出發時間，請到聊天室取消行程</span>
+              ) : (
+                <Button
+                  className="h-9 px-3 text-sm"
+                  disabled={busyId !== null || full}
+                  onClick={() => decide(a.userId, () => approveMember(trip.id, a.userId), `${a.nickname} 已加入`)}
+                >
+                  同意
+                </Button>
+              )}
             </li>
           ))}
         </ul>
