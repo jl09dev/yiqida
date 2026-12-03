@@ -17,9 +17,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="zh-Hant-TW" className="h-full antialiased">
+    <html lang="zh-Hant-TW" className="h-full antialiased" data-dev-login={process.env.NEXT_PUBLIC_DEV_LOGIN === "true" ? "true" : undefined}>
       <body className="min-h-full">
-        <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-canvas pt-7 shadow-sm">
+        <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-canvas pt-(--banner-h) shadow-sm">
           <DemoBanner />
           <Suspense fallback={<Splash />}>{children}</Suspense>
         </div>

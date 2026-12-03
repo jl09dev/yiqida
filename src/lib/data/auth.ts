@@ -6,7 +6,6 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { syncMe } from "@/lib/store";
 import { getSupabase } from "@/lib/supabase/client";
 import { NCCU_EMAIL, NCCU_EMAIL_HINT, type Gender, type MyProfile, type Result } from "./types";
 
@@ -140,9 +139,6 @@ async function loadProfile() {
   const r = await getMyProfile();
   if (!r.ok || !r.profile) return set({ status: "signedOut" });
   const p = r.profile;
-  // 還沒接 Supabase 的頁面用假資料，把真實登入者放進假資料裡當作「我」（第 2 階段整合後移除）
-  if (p.termsAcceptedAt && p.gender)
-    syncMe({ email: p.email, nickname: p.nickname ?? "", gender: p.gender, termsAcceptedAt: p.termsAcceptedAt, isAdmin: p.isAdmin });
   set({ status: "signedIn", profile: p });
 }
 
