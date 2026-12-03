@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { RealtimePostgresChangesPayload } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
 import { onDataChanged } from "./hooks";
@@ -9,25 +9,44 @@ type Row = Record<string, unknown>;
 type Change = RealtimePostgresChangesPayload<Row>;
 type NoticeKind = "chat" | "trip";
 type Notice = { tripId: string; text: string; href: string; kind: NoticeKind };
-type Unread = Record<string, { chat: number; trip: number }>;
+/** 一團的未讀數：chat＝新訊息；trip＝申請、核准結果、行程狀態變更 */
+export type TripUnread = { chat: number; trip: number };
+/** 以行程 id 為鍵的未讀數；沒有未讀的團不會出現在裡面 */
+export type Unread = Record<string, TripUnread>;
 const EMPTY: Unread = {};
 const memberStatuses = new Set(["joined", "completed", "no_show"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** 每帳號分開保存；不存聊天內容、名字、信箱。儲存失敗時仍可在記憶體中使用。 */
-function createUnreadStore(userId: string | null) {
+/**
+ * 全站共用一份未讀狀態（layout 負責接收通知，其他頁面用下方 hook 讀取）。
+ * 每帳號分開保存；不存聊天內容、名字、信箱。儲存失敗時仍可在記憶體中使用。
+ */
+function createUnreadStore() {
   let counts: Unread = EMPTY;
+  let key: string | null = null;
   const seen = new Set<string>();
   const listeners = new Set<() => void>();
-  const key = `yiqida:unread:v1:${userId}`;
+  const notify = () => listeners.forEach((listener) => listener());
   const publish = () => {
-    try { localStorage.setItem(key, JSON.stringify({ counts, seen: [...seen] })); } catch { /* 私密模式或額度不足 */ }
-    listeners.forEach((listener) => listener());
+    if (key) {
+      try { localStorage.setItem(key, JSON.stringify({ counts, seen: [...seen] })); } catch { /* 私密模式或額度不足 */ }
+    }
+    notify();
   };
   return {
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     snapshot: () => counts,
+    /** 切換帳號（登出時為 null）：清掉上一位的計數，再讀取這位的保存資料 */
+    setUser(userId: string | null) {
+      const next = userId ? `yiqida:unread:v1:${userId}` : null;
+      if (next === key) return;
+      key = next;
+      counts = EMPTY;
+      seen.clear();
+      if (key) this.load(); else notify();
+    },
     load() {
+      if (!key) return;
       try {
         const raw = JSON.parse(localStorage.getItem(key) ?? "null");
         if (raw && typeof raw.counts === "object" && raw.counts !== null) {
@@ -45,7 +64,7 @@ function createUnreadStore(userId: string | null) {
           if (Array.isArray(raw.seen)) raw.seen.filter((id: unknown) => typeof id === "string").slice(-500).forEach((id: string) => seen.add(id));
         }
       } catch { counts = EMPTY; }
-      listeners.forEach((listener) => listener());
+      notify();
     },
     record(tripId: string, eventId: string, reading: boolean, kind: NoticeKind) {
       if (seen.has(eventId)) return false;
@@ -140,7 +159,8 @@ export function subscribeNotifications(userId: string, receive: (notice: Notice,
       if (previous && previous !== row.status) {
         const mine = await db!.from("trip_members").select("status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
         if (!stopped && !mine.error && (memberStatuses.has(mine.data?.status) || row.host_id === userId)) {
-          receive({ tripId, text: "你參與的行程狀態已更新", href: `/trips/${tripId}/chat`, kind: "chat" }, eventId);
+          // 狀態變更屬於「行程」未讀（顯示在我的行程），不算聊天訊息
+          receive({ tripId, text: "你參與的行程狀態已更新", href: `/trips/${tripId}/chat`, kind: "trip" }, eventId);
         }
       }
     }
@@ -172,24 +192,51 @@ export function subscribeNotifications(userId: string, receive: (notice: Notice,
   return () => { stopped = true; backlog = []; unsubscribe(); void db.removeChannel(channel); };
 }
 
-/** layout 傳入網址即可清除該聊天室未讀，不需改聊天室檔案。 */
+const unreadStore = createUnreadStore();
+
+/**
+ * 只在 (app)/layout.tsx 呼叫一次：接收通知、依目前網址清除未讀，回傳全部未讀總數。
+ * 其他頁面要讀未讀數，請用 useUnreadByTrip()／useChatUnreadCount()／useTripUnreadCount()。
+ */
 export function useAppNotifications(userId: string | null, pathname: string, onNotice: (notice: Notice) => void) {
-  const store = useMemo(() => createUnreadStore(userId), [userId]);
-  const counts = useSyncExternalStore(store.subscribe, store.snapshot, () => EMPTY);
+  const counts = useUnread();
   const current = useRef({ pathname, onNotice });
   useEffect(() => { current.current = { pathname, onNotice }; }, [pathname, onNotice]);
   useEffect(() => {
+    unreadStore.setUser(userId);
     if (!userId) return;
-    store.load();
-    store.clearPath(current.current.pathname);
+    unreadStore.clearPath(current.current.pathname);
     return subscribeNotifications(userId, (notice, eventId) => {
       const path = current.current.pathname.replace(/\/$/, "");
       const reading = path === `/trips/${notice.tripId}/chat` || (notice.kind === "trip" && path === notice.href);
-      if (store.record(notice.tripId, eventId, reading, notice.kind)) current.current.onNotice(notice);
+      if (unreadStore.record(notice.tripId, eventId, reading, notice.kind)) current.current.onNotice(notice);
     });
-  }, [userId, store]);
+  }, [userId]);
   useEffect(() => {
-    store.clearPath(pathname);
-  }, [pathname, store]);
-  return Object.values(counts).reduce((total, count) => total + count.chat + count.trip, 0);
+    unreadStore.clearPath(pathname);
+  }, [pathname]);
+  return total(counts, "chat") + total(counts, "trip");
+}
+
+function useUnread(): Unread {
+  return useSyncExternalStore(unreadStore.subscribe, unreadStore.snapshot, () => EMPTY);
+}
+
+function total(counts: Unread, kind: NoticeKind) {
+  return Object.values(counts).reduce((sum, count) => sum + count[kind], 0);
+}
+
+/** 每一團的未讀數 { [tripId]: { chat, trip } }（給聊天列表等頁面使用；進入該團聊天室後自動清除） */
+export function useUnreadByTrip(): Unread {
+  return useUnread();
+}
+
+/** 所有團的新訊息未讀總數（導覽列「聊天」分頁） */
+export function useChatUnreadCount(): number {
+  return total(useUnread(), "chat");
+}
+
+/** 所有團的申請、核准結果、狀態變更未讀總數（導覽列「我的行程」） */
+export function useTripUnreadCount(): number {
+  return total(useUnread(), "trip");
 }

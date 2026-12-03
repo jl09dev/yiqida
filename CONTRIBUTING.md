@@ -73,7 +73,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `src/app/(app)/trips/[id]/page.tsx`、`src/app/(app)/trips/[id]/TripDetail.tsx` | B |
 | `src/components/Trip.tsx`、`src/components/MapView.tsx`、`src/components/MapPicker.tsx` | B |
 | `src/lib/data/trips.ts`、`supabase/migrations/*_b_*.sql` | B |
-| `src/app/(app)/trips/[id]/chat/` | C |
+| `src/app/(app)/trips/[id]/chat/`、`src/app/(app)/chats/`（聊天列表） | C |
 | `src/lib/data/chat.ts`、`supabase/migrations/*_c_*.sql` | C |
 | `src/app/(app)/trips/[id]/review/`、`src/app/(app)/me/`、`src/app/(app)/admin/` | D |
 | `src/app/terms/`、`src/app/privacy/` | D |
