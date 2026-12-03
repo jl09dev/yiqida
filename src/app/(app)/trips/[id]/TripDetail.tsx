@@ -87,8 +87,13 @@ function InviteShare({ trip }: { trip: TripView }) {
     try {
       if (!navigator.share) throw new Error("unsupported");
       await navigator.share(data);
-    } catch {
-      // 不支援分享選單或使用者取消時，改成複製整段邀請訊息
+    } catch (e) {
+      // 使用者自己關掉分享選單：什麼都不做
+      if (e instanceof DOMException && e.name === "AbortError") {
+        setBusy(false);
+        return;
+      }
+      // 不支援分享選單或分享失敗時，改成複製整段邀請訊息
       try {
         await navigator.clipboard.writeText(`${data.text} ${data.url}`);
         toast("已複製邀請訊息");
