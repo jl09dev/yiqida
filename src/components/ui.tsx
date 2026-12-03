@@ -81,7 +81,7 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
 export function TopBar({ title, back, right }: { title: ReactNode; back?: string | true; right?: ReactNode }) {
   const router = useRouter();
   return (
-    <header className="sticky top-7 z-20 flex h-12 items-center gap-2 border-b border-line bg-white/95 px-2 backdrop-blur">
+    <header className="sticky top-(--banner-h) z-20 flex h-12 items-center gap-2 border-b border-line bg-white/95 px-2 backdrop-blur">
       {back ? (
         typeof back === "string" ? (
           <Link href={back} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-zinc-100" aria-label="返回">

@@ -12,7 +12,12 @@
 }
 
 :root {
+  --banner-h: 0px;
   color-scheme: light;
+}
+
+html[data-dev-login="true"] {
+  --banner-h: 1.75rem;
 }
 
 html {
