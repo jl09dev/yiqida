@@ -48,7 +48,12 @@ export default function TripChat() {
   );
 
   const seen = new Set<string>();
-  const messages = [...(history.data?.messages ?? []), ...live].filter((m) => !seen.has(m.id) && !!seen.add(m.id));
+  // 暱稱查詢可能逆序回來；歷史補讀與 Realtime 合併後統一排序。
+  // bigint 訊息 ID 不轉成 Number，避免超出安全整數後比較失準。
+  const messages = [...(history.data?.messages ?? []), ...live]
+    .filter((m) => !seen.has(m.id) && !!seen.add(m.id))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt)
+      || (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
