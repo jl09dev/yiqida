@@ -45,7 +45,7 @@ export function MapView({
     pins.current.forEach((m, k) => m.getElement()?.firstElementChild?.classList.toggle("is-selected", k === key));
     const m = key ? pins.current.get(key) : undefined;
     // 讓選到的圓點留在卡片上方看得到的位置
-    if (m && map.current) map.current.panInside(m.getLatLng(), { paddingTopLeft: [40, 90], paddingBottomRight: [40, 330] });
+    if (m && map.current) map.current.panInside(m.getLatLng(), { paddingTopLeft: [40, 140], paddingBottomRight: [40, 330] });
   }
 
   useEffect(() => {
@@ -88,7 +88,7 @@ export function MapView({
       }
 
       const points = [NCCU_COORD, ...list.map((m) => m.coord)];
-      map.current.fitBounds(L.latLngBounds(points), { paddingTopLeft: [40, 90], paddingBottomRight: [40, 60], maxZoom: 14, animate: false });
+      map.current.fitBounds(L.latLngBounds(points), { paddingTopLeft: [40, 140], paddingBottomRight: [40, 60], maxZoom: 14, animate: false });
       highlight(selectedRef.current);
     })();
     return () => {

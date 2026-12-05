@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { MapView, type MapMarker } from "@/components/MapView";
 import { JoinAction, TripBrief, TripInfo, TripList, TripRow, useRatings } from "@/components/Trip";
-import { Button, Chip, Empty, Sheet, Splash, inputClass } from "@/components/ui";
+import { Button, Chip, Empty, Sheet, Splash } from "@/components/ui";
 import { dayLabel } from "@/lib/format";
 import { useData, useNow } from "@/lib/data/hooks";
 import { listOpenTrips } from "@/lib/data/trips";
@@ -24,6 +24,20 @@ function NewTripLink() {
 /** 距離在這個範圍內（約 300 公尺）的目的地合併成同一個圓點 */
 const SAME_PLACE = 0.003;
 
+/** 搜尋用：忽略空白與大小寫，「台」「臺」視為同一個字 */
+function normalize(text: string) {
+  return text.toLowerCase().replace(/\s+/g, "").replaceAll("台", "臺");
+}
+
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export default function HomePage() {
   const now = useNow();
   const [view, setView] = useState<"map" | "list">("map");
@@ -32,9 +46,9 @@ export default function HomePage() {
   const [dest, setDest] = useState("");
   const [openPlace, setOpenPlace] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  // 地圖檢視不套用目的地關鍵字（搜尋框只在列表檢視出現）
-  const keyword = view === "list" ? dest : "";
-  const { data, error, loading, reload } = useData(() => listOpenTrips({ day, pickup, destination: keyword }), [day, pickup, keyword]);
+  // 目的地搜尋在地圖、列表都套用；在畫面上篩選，打字時不用每個字都重新向伺服器查詢
+  const keyword = normalize(dest);
+  const { data, error, loading, reload } = useData(() => listOpenTrips({ day, pickup }), [day, pickup]);
   const hostRatings = useRatings((data?.trips ?? []).map((t) => t.host.id));
 
   if (!now || (loading && !data)) return <Splash />;
@@ -48,7 +62,35 @@ export default function HomePage() {
       </div>
     );
   }
-  const trips = data.trips;
+  const trips = keyword
+    ? data.trips.filter((t) => normalize(t.destination).includes(keyword) || normalize(placeOf(t.destination)?.name ?? "").includes(keyword))
+    : data.trips;
+  const searchWord = dest.trim();
+  const emptyText = searchWord ? `沒有去「${searchWord}」的團` : "目前沒有符合條件的團";
+
+  const searchBox = (cls: string) => (
+    <label className={cls}>
+      <SearchIcon />
+      <input
+        type="search"
+        enterKeyHint="search"
+        className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-zinc-400 [&::-webkit-search-cancel-button]:hidden"
+        placeholder="搜尋目的地，例如 臺北車站"
+        value={dest}
+        onChange={(e) => {
+          setDest(e.target.value);
+          setOpenId(null);
+          setOpenPlace(null);
+        }}
+        aria-label="搜尋目的地"
+      />
+      {dest && (
+        <button type="button" onClick={() => setDest("")} className="-mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-muted" aria-label="清除搜尋">
+          ✕
+        </button>
+      )}
+    </label>
+  );
 
   // 依下車座標分組，同一個地點的團共用一個圓點
   const groups: { marker: MapMarker; trips: TripView[] }[] = [];
@@ -107,7 +149,7 @@ export default function HomePage() {
               地圖
             </button>
           </div>
-          <input className={inputClass} placeholder="搜尋目的地" value={dest} onChange={(e) => setDest(e.target.value)} />
+          {searchBox("flex h-11 items-center gap-2 rounded-xl border border-line bg-white px-3 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15")}
           <div className="flex gap-2">{filters("h-9 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 text-sm outline-none")}</div>
           <div className="flex gap-2 overflow-x-auto">
             {DESTINATION_QUICK.map((d) => (
@@ -118,10 +160,10 @@ export default function HomePage() {
           </div>
         </header>
         <div className="space-y-2 p-4">
-          <p className="text-xs text-muted">{trips.length} 個招募中的團</p>
+          <p className="text-xs text-muted">{searchWord ? `找到 ${trips.length} 個去「${searchWord}」的團` : `${trips.length} 個招募中的團`}</p>
           {trips.length === 0 ? (
             <>
-              <Empty>目前沒有符合條件的團</Empty>
+              <Empty>{emptyText}</Empty>
               <NewTripLink />
             </>
           ) : (
@@ -162,12 +204,15 @@ export default function HomePage() {
         />
       </div>
 
-      {/* 浮在地圖上的篩選列 */}
-      <div className="absolute inset-x-3 top-3 z-10 flex gap-2">
-        {filters("h-10 min-w-0 flex-1 rounded-full border-0 bg-white px-3 text-sm shadow-md outline-none")}
-        <button onClick={() => setView("list")} className="h-10 shrink-0 rounded-full bg-white px-4 text-sm shadow-md">
-          列表
-        </button>
+      {/* 浮在地圖上的搜尋列與篩選列 */}
+      <div className="absolute inset-x-3 top-3 z-10 space-y-2">
+        {searchBox("flex h-11 items-center gap-2 rounded-full bg-white px-4 shadow-md focus-within:ring-2 focus-within:ring-brand/20")}
+        <div className="flex gap-2">
+          {filters("h-10 min-w-0 flex-1 rounded-full border-0 bg-white px-3 text-sm shadow-md outline-none")}
+          <button onClick={() => setView("list")} className="h-10 shrink-0 rounded-full bg-white px-4 text-sm shadow-md">
+            列表
+          </button>
+        </div>
       </div>
 
       {!cardOpen && (
@@ -175,11 +220,13 @@ export default function HomePage() {
           <span className="pointer-events-auto rounded-full bg-white/95 px-3 py-1.5 text-xs text-muted shadow">
             {trips.length === 0 ? (
               <>
-                目前沒有符合條件的團・
+                {emptyText}・
                 <Link href="/trips/new" className="text-ink underline underline-offset-4">
                   自己開一團
                 </Link>
               </>
+            ) : searchWord ? (
+              `找到 ${trips.length} 個去「${searchWord}」的團，點圓點看資訊`
             ) : (
               `${trips.length} 個招募中的團，點圓點看資訊`
             )}
