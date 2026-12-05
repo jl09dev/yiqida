@@ -175,6 +175,8 @@ export interface MyProfile {
   gender: Gender | null;
   termsAcceptedAt: string | null;
   isAdmin: boolean;
+  /** 是否已設定登入密碼（只用來決定要不要提示設定密碼，不影響權限） */
+  hasPassword: boolean;
 }
 
 // ---- 第二輪共用資料 ----

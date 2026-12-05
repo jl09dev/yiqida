@@ -65,7 +65,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `docs/`、`CONTRIBUTING.md`、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.github/` | A |
 | `package.json`、`package-lock.json`、`next.config.ts`、`tsconfig.json`、`eslint.config.mjs` | A |
 | `src/app/layout.tsx`、`src/app/globals.css`、`src/app/(app)/layout.tsx` | A |
-| `src/app/login/`、`src/app/onboarding/` | A |
+| `src/app/login/`、`src/app/onboarding/`、`src/app/(app)/password/` | A |
 | `src/components/ui.tsx`、`src/components/DemoBanner.tsx`、`src/lib/format.ts` | A |
 | `src/proxy.ts`、`src/lib/supabase/`、`src/lib/data/types.ts`、`src/lib/data/auth.ts`、`src/lib/data/hooks.ts`、`src/lib/data/mock-views.ts`、`src/lib/store.ts`、`src/mock/` | A |
 | `supabase/migrations/*_a_*.sql`、`supabase/seed.sql`、`.env.example` | A |
