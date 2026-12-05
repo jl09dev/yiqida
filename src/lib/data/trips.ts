@@ -305,3 +305,33 @@ export function approveMember(tripId: string, userId: string): Promise<Result> {
 export function rejectMember(tripId: string, userId: string): Promise<Result> {
   return runAction("reject_member", { p_trip_id: tripId, p_user_id: userId }, "拒絕失敗，請稍後再試");
 }
+
+const SAME_TIME_MS = 60 * 60 * 1000;
+
+/**
+ * 我在同時段（出發時間相差 60 分鐘內）還有幾筆其他團的申請，給申請按鈕下方的提示用。
+ * 只是提示；真正的同時段限制在資料庫的 approve_member、create_trip。
+ */
+export async function countSameTimeApplications(trip: Pick<TripView, "id" | "departAt">): Promise<Result<{ count: number }>> {
+  const { supabase, userId } = await currentUser();
+  if (!supabase || !userId) return { ok: true, count: 0 };
+  const { data: rows, error } = await supabase
+    .from("trip_members")
+    .select("trip_id")
+    .eq("user_id", userId)
+    .eq("status", "pending")
+    .neq("trip_id", trip.id);
+  if (error) return { ok: false, reason: READ_FAILED };
+  const ids = (rows as { trip_id: string }[]).map((r) => r.trip_id);
+  if (ids.length === 0) return { ok: true, count: 0 };
+  const at = Date.parse(trip.departAt);
+  const { data: trips, error: tripError } = await supabase
+    .from("trips")
+    .select("id")
+    .in("id", ids)
+    .in("status", ["recruiting", "closed", "departed"])
+    .gte("depart_at", new Date(at - SAME_TIME_MS).toISOString())
+    .lte("depart_at", new Date(at + SAME_TIME_MS).toISOString());
+  if (tripError) return { ok: false, reason: READ_FAILED };
+  return { ok: true, count: trips.length };
+}
