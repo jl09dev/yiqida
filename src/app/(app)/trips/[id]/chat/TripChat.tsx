@@ -5,13 +5,13 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, Empty, Sheet, Splash, StatusBadge, TopBar, cx, toast } from "@/components/ui";
 import { MEMBER_STATUS, hhmm, pickupShort, tripTime } from "@/lib/format";
-import { cancelTrip, checkInArrival, closeRecruiting, completeTrip, confirmArrival, departTrip, leaveTrip, listArrivalMembers, listMessages, sendMessage, subscribeMessages } from "@/lib/data/chat";
+import { cancelTrip, checkInArrival, closeRecruiting, completeTrip, confirmArrival, departTrip, leaveTrip, listArrivalMembers, listMessages, markNoShow, sendMessage, subscribeMessages } from "@/lib/data/chat";
 import { useData, useNow } from "@/lib/data/hooks";
 import { getRatingSummaries } from "@/lib/data/ratings";
 import { getTrip, subscribeTripChanges } from "@/lib/data/trips";
 import type { MessageView, Result } from "@/lib/data/types";
 
-type SheetKind = null | "members" | "close" | "depart" | "complete" | "cancel" | "leave" | "arrival";
+type SheetKind = null | "members" | "close" | "depart" | "complete" | "cancel" | "leave" | "arrival" | "no-show";
 
 export default function TripChat() {
   const { id } = useParams<{ id: string }>();
@@ -97,6 +97,8 @@ export default function TripChat() {
   const missing = joined.filter((m) => !m.arrivedAt).length;
   const allArrived = !arrivals.loading && !arrivals.error && joined.length > 0 && missing === 0;
   const mineArrived = joined.find((m) => m.isMe)?.arrivedAt;
+  const isNoShow = trip.myStatus === "no_show" || arrivals.data?.members.some((m) => m.isMe && m.status === "no_show");
+  const arrivalList = (arrivals.data?.members ?? []).filter((m) => m.status === "joined" || m.status === "no_show");
   const summaries = new Map((ratings.data?.summaries ?? []).map((r) => [r.userId, r]));
   const others = members.filter((m) => m.userId !== trip.host.id && m.role !== "host" && m.status === "joined");
 
@@ -151,12 +153,13 @@ export default function TripChat() {
             {expired ? <span className="rounded-full bg-zinc-100 px-2 py-1 text-xs text-muted">已過出發時間</span> : <StatusBadge status={trip.status} />}
             {isHost && <span className="text-xs text-muted">你是主揪</span>}
           </div>
-          {!isHost && (trip.status === "recruiting" || trip.status === "closed") && (
+          {!isHost && !isNoShow && (trip.status === "recruiting" || trip.status === "closed") && (
             <button className="text-xs font-medium text-ink" onClick={() => setSheet("leave")}>
               退出行程
             </button>
           )}
         </div>
+        {isNoShow && <p role="status" className="mt-2 rounded-xl bg-zinc-100 p-3 text-sm">你已被標記未到場，這趟行程無法評分。</p>}
         {expired && (
           <div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-100 p-3 text-sm">
             <span>已過出發時間，行程還沒停止招募</span>
@@ -204,26 +207,31 @@ export default function TripChat() {
               <p className="mt-2 text-sm text-muted">讀取到場名單…</p>
             ) : (
               <ul className="my-2 divide-y divide-line">
-                {joined.map((m) => (
-                  <li key={m.userId} className="flex items-center gap-2 py-2 text-sm">
+                {arrivalList.map((m) => (
+                  <li key={m.userId} className="flex flex-wrap items-center gap-2 py-2 text-sm">
                     <span className="min-w-0 flex-1 break-words">{m.nickname}{m.isMe && "（你）"}</span>
-                    <span className="text-xs text-muted">{m.arrivedAt ? m.arrivedBy === "gps" ? "已到場 · 定位" : "已到場 · 主揪確認" : "未到場"}</span>
-                    {isHost && !m.arrivedAt && (
-                      <button className="shrink-0 text-xs underline" disabled={busy} onClick={() => { setActionError(null); setArrivalTarget(m.userId); setSheet("arrival"); }}>手動確認到場</button>
+                    <span className="text-xs text-muted">{m.status === "no_show" ? "已標記未到場" : m.arrivedAt ? m.arrivedBy === "gps" ? "已到場 · 定位" : "已到場 · 主揪確認" : "未到場"}</span>
+                    {isHost && m.status === "joined" && !m.arrivedAt && (
+                      <div className="flex w-full justify-end gap-4">
+                        <button className="shrink-0 text-xs underline" disabled={busy} onClick={() => { setActionError(null); setArrivalTarget(m.userId); setSheet("arrival"); }}>手動確認到場</button>
+                        {m.userId !== trip.host.id && m.role !== "host" && !m.isMe && (
+                          <button className="shrink-0 text-xs underline" disabled={busy} onClick={() => { setActionError(null); setArrivalTarget(m.userId); setSheet("no-show"); }}>標記未到場</button>
+                        )}
+                      </div>
                     )}
                   </li>
                 ))}
               </ul>
             )}
-            <Button block disabled={busy || !!mineArrived || arrivals.loading || !!arrivals.error} onClick={() => run(() => checkInArrival(trip.id), "已確認到場")}>
+            {!isNoShow && <Button block disabled={busy || !!mineArrived || arrivals.loading || !!arrivals.error} onClick={() => run(() => checkInArrival(trip.id), "已確認到場")}>
               {mineArrived ? "你已到場" : busy ? "處理中…" : "我到了"}
-            </Button>
+            </Button>}
           </section>
         )}
         {trip.status === "departed" && (
           <Link href={`/trips/${trip.id}/ride`} className="mt-2 flex h-9 items-center justify-center rounded-xl bg-brand text-sm font-medium text-white">查看行程中地圖 →</Link>
         )}
-        {trip.status === "completed" && (
+        {trip.status === "completed" && !isNoShow && (
           <Link href={`/trips/${trip.id}/review`} className="mt-2 flex h-9 items-center justify-center rounded-xl bg-brand text-sm font-medium text-white">
             行程已完成，去互評 →
           </Link>
@@ -317,6 +325,17 @@ export default function TripChat() {
         action={busy ? "處理中…" : "確認到場"}
         disabled={busy || !arrivalTarget}
         onConfirm={() => arrivalTarget && run(() => confirmArrival(trip.id, arrivalTarget), "已手動確認到場")}
+      />
+      <Confirm
+        open={sheet === "no-show"}
+        onClose={() => setSheet(null)}
+        title="標記未到場？"
+        error={actionError}
+        body={`確定 ${members.find((m) => m.userId === arrivalTarget)?.nickname ?? "這位成員"} 沒來嗎？標記後他會被記一次未到場，而且不能評分。`}
+        action={busy ? "處理中…" : "標記未到場"}
+        danger
+        disabled={busy || !arrivalTarget}
+        onConfirm={() => arrivalTarget && run(() => markNoShow(trip.id, arrivalTarget), "已標記未到場")}
       />
       <Confirm
         open={sheet === "depart"}

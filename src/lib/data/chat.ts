@@ -318,3 +318,7 @@ export async function checkInArrival(tripId: string): Promise<Result> {
 export function confirmArrival(tripId: string, userId: string): Promise<Result> {
   return runTripAction("confirm_arrival", { p_trip_id: tripId, p_user_id: userId }, "手動確認到場失敗");
 }
+
+export function markNoShow(tripId: string, userId: string): Promise<Result> {
+  return runTripAction("mark_no_show", { p_trip_id: tripId, p_user_id: userId }, "標記未到場失敗");
+}
