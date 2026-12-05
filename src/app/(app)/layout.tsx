@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Splash, cx, toast } from "@/components/ui";
-import { safeNextPath, useAuth, withNext } from "@/lib/data/auth";
+import { dismissPasswordOffer, safeNextPath, shouldOfferPassword, useAuth, withNext } from "@/lib/data/auth";
 import { useData, useHydrated } from "@/lib/data/hooks";
 import { useAppNotifications, useChatUnreadCount, useTripUnreadCount } from "@/lib/data/notifications";
 import { pendingReviewTrips } from "@/lib/data/reviews";
@@ -24,6 +24,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const chatUnread = useChatUnreadCount();
   const tripUnread = useTripUnreadCount();
   const pendingData = useData(() => (me ? pendingReviewTrips() : Promise.resolve({ ok: true as const, trips: [] })), [me?.id]);
+  // 剛用驗證碼登入、還沒有密碼：提示設定密碼（這個分頁只提示一次，可略過）
+  const [passwordOffer, setPasswordOffer] = useState(shouldOfferPassword);
 
   useEffect(() => {
     // 帶上原本的網址（含 query string），登入或完成初次設定後回到這裡（例如別人分享的邀請連結）
@@ -38,6 +40,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   const hideNav = /^\/trips\/[^/]+\/chat/.test(pathname);
   const pending = pendingData.data?.trips.length ?? 0;
+  const showPasswordOffer = passwordOffer && !me.hasPassword && !hideNav && pathname !== "/password";
+  const closePasswordOffer = () => {
+    dismissPasswordOffer();
+    setPasswordOffer(false);
+  };
 
   const tabs = [
     { href: "/", label: "找團", icon: SearchIcon, match: (p: string) => p === "/" || (p.startsWith("/trips/") && p !== "/trips/new") },
@@ -50,6 +57,19 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <main className={cx("flex flex-1 flex-col", !hideNav && "pb-[58px]")}>{children}</main>
+      {showPasswordOffer && (
+        <div className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-30 mx-auto max-w-[480px] px-3 pb-2">
+          <div className="flex items-center gap-3 rounded-2xl bg-brand px-4 py-3 text-white shadow-lg">
+            <p className="min-w-0 flex-1 text-sm leading-snug">設定密碼，下次登入不用再收驗證碼</p>
+            <Link href="/password" onClick={closePasswordOffer} className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-ink">
+              設定
+            </Link>
+            <button type="button" onClick={closePasswordOffer} className="shrink-0 text-sm text-white/70" aria-label="之後再說">
+              之後
+            </button>
+          </div>
+        </div>
+      )}
       {!hideNav && (
         <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-[480px] border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
           {tabs.map((t) => {

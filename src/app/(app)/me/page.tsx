@@ -129,15 +129,21 @@ export default function MyTripsPage() {
               </span>
             </div>
           </div>
-          <button
-            className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-muted"
-            onClick={async () => {
-              await signOut();
-              router.replace("/login");
-            }}
-          >
-            登出
-          </button>
+          <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+            {/* A 新增（Allison 授權）：設定／變更登入密碼 */}
+            <Link href="/password" className="rounded-lg border border-line bg-white px-3 py-1.5 text-center text-sm text-muted">
+              {me.hasPassword ? "變更密碼" : "設定密碼"}
+            </Link>
+            <button
+              className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-muted"
+              onClick={async () => {
+                await signOut();
+                router.replace("/login");
+              }}
+            >
+              登出
+            </button>
+          </div>
         </div>
       </div>
     </div>
