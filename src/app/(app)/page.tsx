@@ -226,9 +226,9 @@ export default function HomePage() {
                 </Link>
               </>
             ) : searchWord ? (
-              `找到 ${trips.length} 個去「${searchWord}」的團，點圓點看資訊`
+              `找到 ${trips.length} 個去「${searchWord}」的團，點黑色圓點看有哪些團`
             ) : (
-              `${trips.length} 個招募中的團，點圓點看資訊`
+              `${trips.length} 個招募中的團，點黑色圓點看有哪些團`
             )}
             {offMap.length > 0 && `（另有 ${offMap.length} 團只在列表）`}
           </span>
