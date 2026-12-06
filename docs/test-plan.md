@@ -100,3 +100,6 @@
 | 編號 | 日期 | 測試者 | 手機／瀏覽器 | 結果（通過／失敗） | 數據或備註 | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | | | | | | |
+| S1 | 12/4 | Security test：非政大信箱登入 | 輸入 `attacker@gmail.com` | 顯示只接受政大信箱並拒絕登入 | 通過 | |
+| S5 | 12/4 | Security test：未登入開啟 `/admin` | 直接開啟 `/admin` | 導回 `/login` | 通過 | |
+| S8 | 12/4 | Security test：聊天室輸入 `<script>alert(1)</script>` | 實際輸入測試通過，畫面以文字顯示，沒有執行 `alert` | 通過 | |
