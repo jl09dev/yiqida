@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Button, Splash, inputClass } from "@/components/ui";
+import { Button, Sheet, Splash, inputClass } from "@/components/ui";
 import {
   DEV_LOGIN_ENABLED,
   devSignInWithPassword,
@@ -34,6 +34,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const cooldownUntil = useRef(0);
   const sending = useRef(false);
@@ -273,7 +274,42 @@ export default function LoginPage() {
         </form>
       )}
 
+      {step === "email" && (
+        <p className="mt-5 text-xs leading-relaxed text-muted">
+          我們將使用你的政大信箱進行身分驗證。關於個人資料的蒐集與使用，請
+          <button type="button" className="mx-1 font-medium text-ink underline underline-offset-4" onClick={() => setShowPrivacy(true)}>
+            查看隱私權政策
+          </button>
+          。
+        </p>
+      )}
+
       {DEV_LOGIN_ENABLED && step === "email" && mode === "code" && <DevLogin />}
+      <Sheet open={showPrivacy} onClose={() => setShowPrivacy(false)} title="隱私權政策">
+        <div className="space-y-5 text-sm leading-6 text-ink">
+          <section className="space-y-2">
+            <h2 className="font-semibold">一、蒐集與使用目的</h2>
+            <p>平台會依你使用的功能蒐集政大電子郵件信箱、使用者識別碼、暱稱、性別、條款同意紀錄，以及行程、聊天、互評、信用事件、問題回報與必要的技術資料，用於帳戶驗證、共乘媒合、行程協調、資訊安全、爭議處理及試辦評估。</p>
+          </section>
+          <section className="space-y-2">
+            <h2 className="font-semibold">二、資料利用與權限</h2>
+            <p>其他使用者只能依系統功能與權限查看必要資訊。團內聊天限具有該團權限的成員存取；管理者的回報處理決定不向一般回報者公開。平台使用 Supabase、Vercel、Google Gmail（依部署設定）及 OpenStreetMap／Nominatim 等服務。</p>
+          </section>
+          <section className="space-y-2">
+            <h2 className="font-semibold">三、定位資訊</h2>
+            <p>到場確認使用位置判斷與上車點的距離，只保存到場結果、時間及確認方式，不另行保存此次原始座標。行程中僅主揪在主動同意且頁面開啟時分享位置，約每 15 秒更新，具有權限的團員與管理者可查看路線。</p>
+          </section>
+          <section className="space-y-2">
+            <h2 className="font-semibold">四、保存、安全與權利</h2>
+            <p>聊天訊息、行程路線、問題回報及帳戶資料的保存期限與自動清除機制仍待團隊確認與實作，尚非已啟用的自動刪除承諾。平台透過身分驗證、資料庫權限與角色限制降低未授權存取風險；使用者可依法申請查詢、更正、停止利用或刪除資料。</p>
+          </section>
+          <section className="space-y-2">
+            <h2 className="font-semibold">五、聯絡與版本</h2>
+            <p>目前尚未提供自行刪除帳號功能，相關申請須透過專案團隊正式聯絡方式提出。隱私權政策為 2026 年 12 月 7 日草案，待專案負責人及法律諮詢確認。</p>
+          </section>
+          <button type="button" className="w-full rounded-xl border border-line py-2 font-medium" onClick={() => setShowPrivacy(false)}>關閉</button>
+        </div>
+      </Sheet>
     </main>
   );
 }
