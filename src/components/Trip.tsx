@@ -7,7 +7,7 @@ import { Button, VerifiedBadge, toast } from "@/components/ui";
 import { TRIP_STATUS, dayDiff, fullDate, pickupLabel, pickupShort, tripTime } from "@/lib/format";
 import { useData } from "@/lib/data/hooks";
 import { getRatingSummaries } from "@/lib/data/ratings";
-import { joinTrip, withdrawApplication } from "@/lib/data/trips";
+import { countSameTimeApplications, joinTrip, withdrawApplication } from "@/lib/data/trips";
 import { PICKUPS, type RatingSummary, type TripView } from "@/lib/data/types";
 
 /** 我是否在團內（已加入、已完成、未到場；申請中與被拒絕都不算） */
@@ -284,6 +284,18 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
       >
         {blocked || "申請加入"}
       </Button>
+      {!blocked && <SameTimeHint trip={trip} />}
     </div>
+  );
+}
+
+/** 申請按鈕下方：我在同時段已申請幾團。可以同時申請，但被其中一團同意後，其他團就不能再同意。 */
+function SameTimeHint({ trip }: { trip: TripView }) {
+  const { data } = useData(() => countSameTimeApplications(trip), [trip.id, trip.departAt]);
+  if (!data?.count) return null;
+  return (
+    <p className="mt-2 text-xs text-muted">
+      你在同時段已申請 {data.count} 團，被其中一團同意後，其他團就不能再同意你
+    </p>
   );
 }
