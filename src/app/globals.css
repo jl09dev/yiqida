@@ -12,7 +12,12 @@
 }
 
 :root {
+  --banner-h: 0px;
   color-scheme: light;
+}
+
+html[data-dev-login="true"] {
+  --banner-h: 1.75rem;
 }
 
 html {
@@ -28,7 +33,7 @@ body {
 
 /* ---- 地圖 ---- */
 .leaflet-tile-pane {
-  filter: grayscale(1) contrast(0.8) brightness(1.12);
+  filter: saturate(0.55) contrast(0.9) brightness(1.06);
 }
 
 .map-pin {
@@ -115,4 +120,16 @@ body {
   height: 36px;
   font-size: 14px;
   box-shadow: 0 0 0 6px rgb(24 24 27 / 0.18), 0 2px 8px rgb(0 0 0 / 0.4);
+}
+
+/*
+ * iPhone Safari：輸入框字小於 16px 時，點下去會自動放大整個畫面（聊天室打字時一直放大）。
+ * 這段寫在 @layer 外面，優先順序高於 Tailwind 的 text-[15px]、text-sm，所以全站輸入框一次修好。
+ */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }

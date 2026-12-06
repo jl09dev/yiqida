@@ -6,7 +6,6 @@
  */
 
 import { useSyncExternalStore } from "react";
-import { syncMe } from "@/lib/store";
 import { getSupabase } from "@/lib/supabase/client";
 import { NCCU_EMAIL, NCCU_EMAIL_HINT, type Gender, type MyProfile, type Result } from "./types";
 
@@ -41,8 +40,98 @@ export async function verifyOtp(email: string, code: string): Promise<Result> {
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
   const { error } = await supabase.auth.verifyOtp({ email: normalize(email), token: code, type: "email" });
-  return error ? { ok: false, reason: explain(error, "verify") } : { ok: true };
+  if (error) return { ok: false, reason: explain(error, "verify") };
+  // 剛用驗證碼登入：之後在頁面下方提示「設定密碼，下次不用收驗證碼」
+  storage("session", "set", PASSWORD_OFFER_KEY, "1");
+  return { ok: true };
   // 成功後 onAuthStateChange 會觸發，useAuth() 會自動更新
+}
+
+// ---- 密碼登入（第一次一定要先用驗證碼確認信箱，之後可以設定密碼） ----
+
+export const PASSWORD_MIN = 8;
+const PASSWORD_MAX = 72; // Supabase（bcrypt）只看前 72 個位元組
+const PASSWORD_OFFER_KEY = "yiqida:offer-password";
+const LOGIN_MODE_KEY = "yiqida:login-mode";
+
+/** 瀏覽器儲存空間可能被關閉（無痕、封鎖），讀寫失敗時當作沒有 */
+function storage(which: "local" | "session", op: "get" | "set" | "remove", key: string, value = ""): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const area = which === "local" ? window.localStorage : window.sessionStorage;
+    if (op === "get") return area.getItem(key);
+    if (op === "set") area.setItem(key, value);
+    else area.removeItem(key);
+  } catch {
+    // 忽略
+  }
+  return null;
+}
+
+export type LoginMode = "code" | "password";
+
+/** 登入頁預設顯示哪一種登入方式：上次用密碼登入或設定過密碼的裝置，預設密碼 */
+export function getLoginMode(): LoginMode {
+  if (typeof window === "undefined") return "code";
+  return storage("local", "get", LOGIN_MODE_KEY) === "password" ? "password" : "code";
+}
+
+export function setLoginMode(mode: LoginMode) {
+  if (typeof window !== "undefined") storage("local", "set", LOGIN_MODE_KEY, mode);
+}
+
+export function checkPassword(password: string): string | null {
+  if (password.length < PASSWORD_MIN) return `密碼至少要 ${PASSWORD_MIN} 個字元`;
+  if (new TextEncoder().encode(password).length > PASSWORD_MAX) return "密碼太長了，請縮短一點";
+  if (/^\s|\s$/.test(password)) return "密碼前後不能有空白";
+  return null;
+}
+
+/** 一般使用者的密碼登入；還沒設定密碼的人會得到同樣的錯誤訊息（不透露帳號是否存在） */
+export async function signInWithPassword(email: string, password: string): Promise<Result> {
+  const v = normalize(email);
+  if (!NCCU_EMAIL.test(v)) return { ok: false, reason: NCCU_EMAIL_HINT };
+  if (!password) return { ok: false, reason: "請輸入密碼" };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  const { error } = await supabase.auth.signInWithPassword({ email: v, password });
+  if (!error) {
+    setLoginMode("password");
+    return { ok: true };
+  }
+  if (error.status === 429 || error.code?.includes("rate_limit")) return { ok: false, reason: "嘗試太多次，請稍等幾分鐘再試，或改用驗證碼登入" };
+  return { ok: false, reason: "信箱或密碼錯誤。還沒設定過密碼的話，請先用驗證碼登入" };
+}
+
+/** 設定或變更自己的登入密碼（必須已登入） */
+export async function setPassword(password: string): Promise<Result> {
+  const problem = checkPassword(password);
+  if (problem) return { ok: false, reason: problem };
+  const supabase = getSupabase();
+  if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  const { error } = await supabase.auth.updateUser({ password, data: { has_password: true } });
+  if (error) {
+    const code = error.code ?? "";
+    if (code === "same_password") return { ok: false, reason: "新密碼不能和目前的密碼一樣" };
+    if (code === "weak_password") return { ok: false, reason: "密碼太簡單了，請換一個比較難猜的" };
+    if (code === "reauthentication_needed" || error.status === 401) return { ok: false, reason: "為了安全，請先登出，再用驗證碼登入一次後設定密碼" };
+    if (error.status === 429) return { ok: false, reason: "操作太頻繁，請稍等一下再試" };
+    return { ok: false, reason: `設定失敗，請再試一次（${error.message}）` };
+  }
+  setLoginMode("password");
+  dismissPasswordOffer();
+  await refreshProfile();
+  return { ok: true };
+}
+
+/** 剛用驗證碼登入、還沒設定密碼時，要不要顯示「設定密碼」提示 */
+export function shouldOfferPassword(): boolean {
+  if (typeof window === "undefined") return false;
+  return storage("session", "get", PASSWORD_OFFER_KEY) === "1";
+}
+
+export function dismissPasswordOffer() {
+  if (typeof window !== "undefined") storage("session", "remove", PASSWORD_OFFER_KEY);
 }
 
 /**
@@ -58,6 +147,7 @@ export async function devSignInWithPassword(email: string, password: string): Pr
   if (!password) return { ok: false, reason: "請輸入密碼" };
   const supabase = getSupabase();
   if (!supabase) return { ok: false, reason: NOT_CONFIGURED };
+  // 不經過 signInWithPassword()：測試帳號登入不改變這台裝置預設的登入方式
   const { error } = await supabase.auth.signInWithPassword({ email: v, password });
   if (!error) return { ok: true };
   if (error.status === 429) return { ok: false, reason: "操作太頻繁，請稍等一下再試" };
@@ -82,7 +172,7 @@ interface ProfileRow {
   is_admin: boolean;
 }
 
-function toProfile(r: ProfileRow): MyProfile {
+function toProfile(r: ProfileRow, hasPassword: boolean): MyProfile {
   return {
     id: r.id,
     email: r.email,
@@ -90,6 +180,7 @@ function toProfile(r: ProfileRow): MyProfile {
     gender: r.gender,
     termsAcceptedAt: r.terms_accepted_at,
     isAdmin: r.is_admin,
+    hasPassword,
   };
 }
 
@@ -105,7 +196,9 @@ export async function getMyProfile(): Promise<Result<{ profile: MyProfile | null
     .eq("id", auth.user.id)
     .maybeSingle<ProfileRow>();
   if (error) return { ok: false, reason: `讀取個人資料失敗（${error.message}）` };
-  return { ok: true, profile: data ? toProfile(data) : null };
+  // has_password 是 setPassword() 寫入的提示旗標，只影響畫面要不要提示設定密碼
+  const hasPassword = auth.user.user_metadata?.has_password === true;
+  return { ok: true, profile: data ? toProfile(data, hasPassword) : null };
 }
 
 /** 初次設定：同意條款、暱稱、性別。只能做一次，由資料庫函式 complete_onboarding 檢查 */
@@ -140,9 +233,6 @@ async function loadProfile() {
   const r = await getMyProfile();
   if (!r.ok || !r.profile) return set({ status: "signedOut" });
   const p = r.profile;
-  // 還沒接 Supabase 的頁面用假資料，把真實登入者放進假資料裡當作「我」（第 2 階段整合後移除）
-  if (p.termsAcceptedAt && p.gender)
-    syncMe({ email: p.email, nickname: p.nickname ?? "", gender: p.gender, termsAcceptedAt: p.termsAcceptedAt, isAdmin: p.isAdmin });
   set({ status: "signedIn", profile: p });
 }
 
@@ -175,4 +265,42 @@ export function useAuth(): AuthState {
 /** 個人資料有變動（例如完成初次設定）後重新讀取 */
 export async function refreshProfile() {
   if (state.status === "signedIn") await loadProfile();
+}
+
+// ---- 登入後回到原本的頁面（?next=） ----
+
+const NEXT_BASE = "https://yiqida.invalid";
+
+/**
+ * 把 ?next= 的值轉成安全的站內路徑（含 query string）。
+ * 只接受以單一 / 開頭的站內路徑；外部網址、//、\、javascript: 等一律回首頁，
+ * 也不回到登入頁或初次設定頁（避免繞圈）。
+ */
+export function safeNextPath(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/";
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return "/";
+  try {
+    const url = new URL(raw, NEXT_BASE);
+    if (url.origin !== NEXT_BASE) return "/";
+    if (/^\/(login|onboarding)(\/|$)/.test(url.pathname)) return "/";
+    return url.pathname + url.search;
+  } catch {
+    return "/";
+  }
+}
+
+/** 在網址後面加上 ?next=；回首頁時不加 */
+export function withNext(path: string, next: string): string {
+  return next === "/" ? path : `${path}?next=${encodeURIComponent(next)}`;
+}
+
+const noopSubscribe = () => () => {};
+
+/** 目前網址 ?next= 指向的安全站內路徑（伺服器端與沒有 next 時為 "/"） */
+export function useNextPath(): string {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => safeNextPath(new URLSearchParams(window.location.search).get("next")),
+    () => "/",
+  );
 }

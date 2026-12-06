@@ -241,6 +241,51 @@ async function runAction(name: string, args: Record<string, string>, fallback: s
   }
 }
 
+let subscriptionSequence = 0;
+
+/**
+ * 訂閱單一行程的變動（行程狀態、成員加入／申請／退出），有變動就重新讀取畫面。回傳取消訂閱的函式。
+ * 只收得到 RLS 允許目前登入者看的資料；filter 只是減少事件，不是權限。
+ * 不訂閱 DELETE（無法套用相同的逐列 RLS）。需要 A 的 migration 把 trips、trip_members 加入 supabase_realtime。
+ */
+export function subscribeTripChanges(tripId: string): () => void {
+  const supabase = getSupabase();
+  if (!supabase) return () => {};
+
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  // 一個動作常會連續觸發幾個事件（例如同意＝成員更新＋系統訊息），合併成一次重新讀取。
+  const refresh = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!stopped) emitDataChanged();
+    }, 300);
+  };
+
+  // 先確認登入，讓即時連線帶著登入者身分，才會套用正確的 RLS。
+  void supabase.auth.getUser().then(({ data }) => {
+    if (stopped || !data.user) return;
+    const memberFilter = { schema: "public", table: "trip_members", filter: `trip_id=eq.${tripId}` } as const;
+    channel = supabase
+      .channel(`trip-details:${tripId}:${++subscriptionSequence}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "trips", filter: `id=eq.${tripId}` }, refresh)
+      .on("postgres_changes", { event: "INSERT", ...memberFilter }, refresh)
+      .on("postgres_changes", { event: "UPDATE", ...memberFilter }, refresh)
+      .subscribe((status) => {
+        // 連上（含斷線後重連）時補讀一次，補回這段期間的變動。
+        // 連線失敗時不重新讀取：Supabase 會自動重試，每次失敗都讀會一直重複讀資料。
+        if (status === "SUBSCRIBED") refresh();
+      });
+  });
+
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    if (channel) void supabase.removeChannel(channel);
+  };
+}
+
 /** 申請加團（成為 pending，不佔名額）。資料庫鎖定行程列並檢查條件。 */
 export function joinTrip(id: string): Promise<Result> {
   return runAction("join_trip", { p_trip_id: id }, "申請失敗，請稍後再試");
@@ -259,4 +304,34 @@ export function approveMember(tripId: string, userId: string): Promise<Result> {
 /** 主揪拒絕申請；被拒絕的人不能再申請同一團。 */
 export function rejectMember(tripId: string, userId: string): Promise<Result> {
   return runAction("reject_member", { p_trip_id: tripId, p_user_id: userId }, "拒絕失敗，請稍後再試");
+}
+
+const SAME_TIME_MS = 60 * 60 * 1000;
+
+/**
+ * 我在同時段（出發時間相差 60 分鐘內）還有幾筆其他團的申請，給申請按鈕下方的提示用。
+ * 只是提示；真正的同時段限制在資料庫的 approve_member、create_trip。
+ */
+export async function countSameTimeApplications(trip: Pick<TripView, "id" | "departAt">): Promise<Result<{ count: number }>> {
+  const { supabase, userId } = await currentUser();
+  if (!supabase || !userId) return { ok: true, count: 0 };
+  const { data: rows, error } = await supabase
+    .from("trip_members")
+    .select("trip_id")
+    .eq("user_id", userId)
+    .eq("status", "pending")
+    .neq("trip_id", trip.id);
+  if (error) return { ok: false, reason: READ_FAILED };
+  const ids = (rows as { trip_id: string }[]).map((r) => r.trip_id);
+  if (ids.length === 0) return { ok: true, count: 0 };
+  const at = Date.parse(trip.departAt);
+  const { data: trips, error: tripError } = await supabase
+    .from("trips")
+    .select("id")
+    .in("id", ids)
+    .in("status", ["recruiting", "closed", "departed"])
+    .gte("depart_at", new Date(at - SAME_TIME_MS).toISOString())
+    .lte("depart_at", new Date(at + SAME_TIME_MS).toISOString());
+  if (tripError) return { ok: false, reason: READ_FAILED };
+  return { ok: true, count: trips.length };
 }

@@ -1,13 +1,33 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Splash, inputClass } from "@/components/ui";
-import { DEV_LOGIN_ENABLED, devSignInWithPassword, sendOtp, useAuth, verifyOtp } from "@/lib/data/auth";
+import {
+  DEV_LOGIN_ENABLED,
+  devSignInWithPassword,
+  getLoginMode,
+  sendOtp,
+  setLoginMode,
+  signInWithPassword,
+  useAuth,
+  useNextPath,
+  verifyOtp,
+  withNext,
+  type LoginMode,
+} from "@/lib/data/auth";
+
+const noopSubscribe = () => () => {};
 
 export default function LoginPage() {
   const auth = useAuth();
   const router = useRouter();
+  // 這台裝置上次用密碼登入（或設定過密碼），預設顯示密碼登入；使用者切換後以切換的為準
+  const storedMode = useSyncExternalStore(noopSubscribe, getLoginMode, () => "code" as LoginMode);
+  const [chosenMode, setMode] = useState<LoginMode | null>(null);
+  const mode = chosenMode ?? storedMode;
+  const [password, setPasswordValue] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -25,8 +45,9 @@ export default function LoginPage() {
     [],
   );
 
-  // 已登入：依是否完成初次設定決定去哪一頁
-  const next = auth.status === "signedIn" ? (auth.profile.termsAcceptedAt ? "/" : "/onboarding") : null;
+  // 已登入：回到原本要去的頁面（?next=）；還沒完成初次設定就先去設定頁，並把 next 一路帶過去
+  const nextPath = useNextPath();
+  const next = auth.status === "signedIn" ? (auth.profile.termsAcceptedAt ? nextPath : withNext("/onboarding", nextPath)) : null;
   useEffect(() => {
     if (next) router.replace(next);
   }, [next, router]);
@@ -67,6 +88,25 @@ export default function LoginPage() {
     }
   }
 
+  function switchMode(next: LoginMode) {
+    setMode(next);
+    setLoginMode(next);
+    setError("");
+    setStep("email");
+    setCode("");
+    setPasswordValue("");
+  }
+
+  async function passwordLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    const r = await signInWithPassword(email, password);
+    setBusy(false);
+    if (!r.ok) setError(r.reason);
+    // 成功後登入狀態會更新，上面的 effect 會自動導頁
+  }
+
   async function verify(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -85,7 +125,82 @@ export default function LoginPage() {
         <p className="mt-1 text-muted">政大同學的計程車共乘</p>
       </div>
 
-      {step === "email" ? (
+      {step === "email" && (
+        <div className="mb-5 grid grid-cols-2 rounded-xl bg-zinc-100 p-1 text-sm" role="tablist" aria-label="登入方式">
+          {(
+            [
+              ["code", "驗證碼登入"],
+              ["password", "密碼登入"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              onClick={() => switchMode(value)}
+              className={mode === value ? "rounded-lg bg-white py-2 font-medium shadow-sm" : "py-2 text-muted"}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {step === "email" && mode === "password" ? (
+        <form onSubmit={passwordLogin} className="space-y-4" noValidate>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">學校信箱</span>
+            <input
+              className={inputClass}
+              type="email"
+              inputMode="email"
+              autoComplete="username"
+              placeholder="學號@nccu.edu.tw 或 @g.nccu.edu.tw"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setError("");
+              }}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium">密碼</span>
+            <div className="relative">
+              <input
+                className={`${inputClass} pr-16`}
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                placeholder="你設定的密碼"
+                value={password}
+                onChange={(e) => {
+                  setPasswordValue(e.target.value);
+                  setError("");
+                }}
+              />
+              <button
+                type="button"
+                className="absolute inset-y-0 right-2 my-auto h-8 rounded-md px-2 text-xs text-muted"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "隱藏密碼" : "顯示密碼"}
+              >
+                {showPassword ? "隱藏" : "顯示"}
+              </button>
+            </div>
+          </label>
+          {error && <p className="text-sm font-medium">{error}</p>}
+          <Button type="submit" block disabled={!email.trim() || !password || busy}>
+            {busy ? "登入中…" : "登入"}
+          </Button>
+          <p className="text-xs leading-relaxed text-muted">
+            還沒有密碼，或忘記密碼？
+            <button type="button" className="font-medium text-ink underline underline-offset-4" onClick={() => switchMode("code")}>
+              改用驗證碼登入
+            </button>
+            ，登入後可以在「我的行程」設定新密碼。
+          </p>
+        </form>
+      ) : step === "email" ? (
         <form onSubmit={sendCode} className="space-y-4" noValidate>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium">學校信箱</span>
@@ -108,7 +223,9 @@ export default function LoginPage() {
           <Button type="submit" block disabled={!email.trim() || busy || cooldown > 0}>
             {busy ? "寄送中…" : cooldown > 0 ? `${cooldown} 秒後可重寄` : "寄送驗證碼"}
           </Button>
-          <p className="text-xs leading-relaxed text-muted">我們會寄 6 位數驗證碼到你的政大信箱，只用來確認你是政大信箱的擁有者。</p>
+          <p className="text-xs leading-relaxed text-muted">
+            我們會寄 6 位數驗證碼到你的政大信箱，只用來確認你是政大信箱的擁有者。第一次登入後可以設定密碼，之後就不用再收驗證碼。
+          </p>
         </form>
       ) : (
         <form onSubmit={verify} className="space-y-4" noValidate>
@@ -156,7 +273,7 @@ export default function LoginPage() {
         </form>
       )}
 
-      {DEV_LOGIN_ENABLED && step === "email" && <DevLogin />}
+      {DEV_LOGIN_ENABLED && step === "email" && mode === "code" && <DevLogin />}
     </main>
   );
 }

@@ -65,7 +65,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `docs/`、`CONTRIBUTING.md`、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.github/` | A |
 | `package.json`、`package-lock.json`、`next.config.ts`、`tsconfig.json`、`eslint.config.mjs` | A |
 | `src/app/layout.tsx`、`src/app/globals.css`、`src/app/(app)/layout.tsx` | A |
-| `src/app/login/`、`src/app/onboarding/` | A |
+| `src/app/login/`、`src/app/onboarding/`、`src/app/(app)/password/` | A |
 | `src/components/ui.tsx`、`src/components/DemoBanner.tsx`、`src/lib/format.ts` | A |
 | `src/proxy.ts`、`src/lib/supabase/`、`src/lib/data/types.ts`、`src/lib/data/auth.ts`、`src/lib/data/hooks.ts`、`src/lib/data/mock-views.ts`、`src/lib/store.ts`、`src/mock/` | A |
 | `supabase/migrations/*_a_*.sql`、`supabase/seed.sql`、`.env.example` | A |
@@ -73,7 +73,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 | `src/app/(app)/trips/[id]/page.tsx`、`src/app/(app)/trips/[id]/TripDetail.tsx` | B |
 | `src/components/Trip.tsx`、`src/components/MapView.tsx`、`src/components/MapPicker.tsx` | B |
 | `src/lib/data/trips.ts`、`supabase/migrations/*_b_*.sql` | B |
-| `src/app/(app)/trips/[id]/chat/` | C |
+| `src/app/(app)/trips/[id]/chat/`、`src/app/(app)/chats/`（聊天列表） | C |
 | `src/lib/data/chat.ts`、`supabase/migrations/*_c_*.sql` | C |
 | `src/app/(app)/trips/[id]/review/`、`src/app/(app)/me/`、`src/app/(app)/admin/` | D |
 | `src/app/terms/`、`src/app/privacy/` | D |
@@ -84,6 +84,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 
 規則：
 
+- A 可在 Allison 明確授權的範圍內進行跨擁有權整合修正，須在 PR 列出授權範圍；檔案原擁有者不變，仍須開分支、檢查與 PR，不得直接推送 main。本次 `A/integration-fixes` 限定修正 B 首頁、D 我的行程與管理後台的 sticky 間距，以及 D 我的行程的過期申請顯示與排序。
 - 需要新的共用元件：先放在 `src/components/<代號>/` 自己用；如果其他人也需要，開 Issue 請 A 移到共用區。
 - 需要改共用檔案（例如 `ui.tsx` 多一個按鈕樣式、`types.ts` 多一個欄位）：開 Issue 給 A，說明原因，**不要自己改**。
 - 不在表上的新檔案：放在自己負責的資料夾內；不確定就問。

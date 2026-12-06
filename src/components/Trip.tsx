@@ -7,12 +7,17 @@ import { Button, VerifiedBadge, toast } from "@/components/ui";
 import { TRIP_STATUS, dayDiff, fullDate, pickupLabel, pickupShort, tripTime } from "@/lib/format";
 import { useData } from "@/lib/data/hooks";
 import { getRatingSummaries } from "@/lib/data/ratings";
-import { joinTrip, withdrawApplication } from "@/lib/data/trips";
+import { countSameTimeApplications, joinTrip, withdrawApplication } from "@/lib/data/trips";
 import { PICKUPS, type RatingSummary, type TripView } from "@/lib/data/types";
 
 /** 我是否在團內（已加入、已完成、未到場；申請中與被拒絕都不算） */
 export function isInTrip(trip: TripView) {
   return trip.myStatus === "joined" || trip.myStatus === "completed" || trip.myStatus === "no_show";
+}
+
+/** 招募中的行程過了出發時間後，畫面以過期狀態呈現；不變更資料庫狀態。 */
+export function isExpiredRecruiting(trip: TripView, now: number) {
+  return trip.status === "recruiting" && Date.parse(trip.departAt) < now;
 }
 
 /** 讀取多人的平均評分；只拿得到彙總，看不到單筆評分與評分者 */
@@ -60,9 +65,10 @@ export function TripRow({
 }) {
   const count = trip.memberCount;
   const mine = isInTrip(trip);
+  const expired = isExpiredRecruiting(trip, now);
   const hostText = ratingText(hostRating);
   const tags = [
-    showStatus && TRIP_STATUS[trip.status].label,
+    showStatus && (expired ? "已過出發時間" : TRIP_STATUS[trip.status].label),
     note,
     !note && mine && (trip.myRole === "host" ? "我是主揪" : "已加入"),
     !note && trip.myStatus === "pending" && "申請中",
@@ -109,11 +115,12 @@ export function TripInfo({ trip, now }: { trip: TripView; now: number }) {
   const hint = PICKUPS.find((p) => p.id === trip.pickup)?.hint;
   const ratings = useRatings([trip.host.id, ...members.map((m) => m.userId)]);
   const others = members.filter((m) => m.userId !== trip.host.id);
+  const expired = isExpiredRecruiting(trip, now);
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
         <div className="text-2xl font-bold tabular-nums">{tripTime(trip.departAt, now)}</div>
-        <div className="text-xs text-muted">{TRIP_STATUS[trip.status].label}</div>
+        <div className="text-xs text-muted">{expired ? "已過出發時間" : TRIP_STATUS[trip.status].label}</div>
       </div>
       {Math.abs(dayDiff(trip.departAt, now)) <= 1 && <div className="mt-0.5 text-xs text-muted">{fullDate(trip.departAt)}</div>}
 
@@ -220,7 +227,8 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
     );
   }
 
-  const closed = trip.status !== "recruiting" || new Date(trip.departAt).getTime() <= now;
+  const expired = isExpiredRecruiting(trip, now);
+  const closed = trip.status !== "recruiting" || expired;
 
   if (trip.myStatus === "rejected") {
     return <p className="rounded-xl bg-zinc-100 py-3 text-center text-sm">主揪未同意這次申請</p>;
@@ -230,7 +238,7 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
     return (
       <div className="space-y-2">
         <p className="rounded-xl bg-zinc-100 py-3 text-center text-sm">
-          {closed ? "這個團已停止招募，申請未獲同意" : "已送出申請，等待主揪核准"}
+          {expired ? "已過出發時間，這次申請未成立" : closed ? "這個團已停止招募，申請未獲同意" : "已送出申請，等待主揪核准"}
         </p>
         {error && <p className="text-sm font-medium">撤回失敗：{error}</p>}
         <Button
@@ -252,9 +260,10 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
     );
   }
 
+  if (expired) return null;
+
   let blocked = "";
   if (trip.status !== "recruiting") blocked = "這個團已停止招募";
-  else if (new Date(trip.departAt).getTime() <= now) blocked = "出發時間已過";
   else if (trip.memberCount >= trip.maxMembers) blocked = "名額已滿";
   else if (!trip.meetsGenderPref) blocked = "這個團限同性別";
 
@@ -275,6 +284,18 @@ export function JoinAction({ trip, now }: { trip: TripView; now: number }) {
       >
         {blocked || "申請加入"}
       </Button>
+      {!blocked && <SameTimeHint trip={trip} />}
     </div>
+  );
+}
+
+/** 申請按鈕下方：我在同時段已申請幾團。可以同時申請，但被其中一團同意後，其他團就不能再同意。 */
+function SameTimeHint({ trip }: { trip: TripView }) {
+  const { data } = useData(() => countSameTimeApplications(trip), [trip.id, trip.departAt]);
+  if (!data?.count) return null;
+  return (
+    <p className="mt-2 text-xs text-muted">
+      你在同時段已申請 {data.count} 團，被其中一團同意後，其他團就不能再同意你
+    </p>
   );
 }
