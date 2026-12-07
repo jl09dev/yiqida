@@ -124,7 +124,7 @@
 | S5 | 12/7 | D（Codex API／瀏覽器實測） | dev Supabase；一般 authenticated 非管理者 B | 通過 | B 直接開啟 `/admin` 顯示「只有管理者可以進入後台」且導覽列沒有管理入口；`admin_list_reports()` 回傳 42501；`resolve_report` 回傳只有管理者可以處理回報；嘗試修改自己的 `is_admin` 回傳 403，事後仍為 `false`。 | — |
 | S6 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated RPC | 通過 | A 12/3 整合測試已驗證不能重複評分及 1 分必須有原因；D 12/7 重新呼叫 `submit_rating`，重複評分回傳「你已評過這位同行者」，1 分不填原因回傳「給 1 分時請選擇原因」，資料未新增。 | — |
 | S7 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated API/RPC | 通過 | A 12/3 整合測試已驗證回報者讀不到處理決定；D 12/7 一般使用者可讀自己的回報與 `status`，查詢 `decision`／`resolved_by`／`resolved_at` 被 42501 拒絕，`resolve_report` 被拒；管理者可由 `admin_list_reports()` 讀取完整處理資料。 | — |
-| S8 | 12/4（聊天室）；行程備註日期未確認 | D（手動實測提供） | dev 測試版瀏覽器 | 通過 | D 提供的手動實測結果，非本次 Codex 自動化：聊天室訊息欄位輸入 `<script>alert(1)</script>` 後以純文字顯示，未執行 `alert`；開團行程備註欄位輸入同一字串後以純文字顯示，未執行 JavaScript。兩個情境皆通過。 | — |
+| S8 | 12/4（既有聊天室）；手機實測日期未提供 | D（既有手動紀錄）／A（手機手動實測） | dev 測試版瀏覽器／手機 `yiqida.vercel.app` | 通過 | 既有聊天室與行程備註測試皆以純文字顯示，未執行 JavaScript。A 另回報手機開啟 `yiqida.vercel.app`，在聊天室輸入 `<script>alert(1)</script>` 後確認只顯示文字，未執行 `alert`。 | — |
 | U1 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 65 秒（25、140、30），錯誤共 7 次；P2 不知道地圖黑點可以按，P1 希望能搜尋目的地 | — |
 | U2 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 26 秒（27、26、25），錯誤 0 次 | — |
 | U3 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 12 秒（11、12、13），錯誤 0 次；滿意度平均 4.7（5、4、5） | — |
