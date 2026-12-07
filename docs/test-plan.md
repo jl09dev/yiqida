@@ -118,8 +118,8 @@
 | T1 | | | | | | |
 | S1 | 12/4 | D | 瀏覽器 | 通過 | 輸入 `attacker@gmail.com` 後顯示只接受政大信箱並拒絕登入。 | — |
 | S2 | 12/7 | D（Codex API 實測） | dev Supabase；B（團員）／D（非團員） | 通過 | B 可讀取測試行程 004 的 4 筆 messages；非團員 D 使用 authenticated session 查詢同一行程回傳 0 筆且無法取得訊息內容。 | — |
-| S3 | 12/7 | D（Codex API／RPC 實測） | dev Supabase；一般 authenticated 帳號 | 部分通過／受阻 | `close_recruiting`：已核准團員 D 呼叫非主揪行程 001，被拒且行程仍為 `recruiting`。`depart_trip`、`complete_trip` 的符合狀態測試資料 009／010 在目前 dev 專案不存在，無法以有效前置條件驗收；額外的 `mark_no_show`、`confirm_arrival` 在 schema cache 找不到。`cancel_trip` 同樣因測試行程不存在而受阻，未判定為通過。 | — |
-| S4 | 12/7 | D（Codex API 實測） | dev Supabase；主揪 A／pending 成員 C | 受阻 | 預定測試行程 008 的主揪與 pending 成員查詢 messages 皆為 0 筆；正向主揪對照也沒有訊息，表示目前 dev 測試資料不足，不能據此判定 pending 權限通過。Realtime 未執行。 | [#48](https://github.com/jl09dev/yiqida/issues/48) |
+| S3 | 12/7 | A（dev Supabase 實測） | dev Supabase；一般 authenticated 非主揪帳號 | 通過 | A 已驗證非主揪呼叫 `close_recruiting`、`depart_trip`、`complete_trip`、`mark_no_show`、`confirm_arrival`、`cancel_trip` 共 6 項，全部被拒，並顯示「只有主揪可以……」。 | — |
+| S4 | 12/7 | A（dev Supabase 實測） | dev Supabase；pending 成員若晴／主揪小安 | 通過 | 申請中的若晴讀取行程 008 的 messages 得到 0 則；主揪小安讀到 1 則（正向對照組），符合 pending 成員無法讀取聊天室訊息的預期。 | — |
 | S5 | 12/4 | D | 瀏覽器 | 通過 | 未登入直接開啟 `/admin` 會導回登入頁。 | — |
 | S5 | 12/7 | D（Codex API／瀏覽器實測） | dev Supabase；一般 authenticated 非管理者 B | 通過 | B 直接開啟 `/admin` 顯示「只有管理者可以進入後台」且導覽列沒有管理入口；`admin_list_reports()` 回傳 42501；`resolve_report` 回傳只有管理者可以處理回報；嘗試修改自己的 `is_admin` 回傳 403，事後仍為 `false`。 | — |
 | S6 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated RPC | 通過 | A 12/3 整合測試已驗證不能重複評分及 1 分必須有原因；D 12/7 重新呼叫 `submit_rating`，重複評分回傳「你已評過這位同行者」，1 分不填原因回傳「給 1 分時請選擇原因」，資料未新增。 | — |
