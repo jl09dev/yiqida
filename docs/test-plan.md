@@ -121,6 +121,8 @@
 | T4 | 12/7 | A | 主揪 iPhone／Safari；團員 Android／Chrome | 通過 | 團員在聊天室傳「哈囉」，iPhone 不用重新整理就出現並跳出「團內有新訊息」提示；主揪回「我快到了」，Android 也不用重新整理就出現（兩則都在 21:33 內）。截圖：`docs/tests/system/screenshots/T4-*.jpg` | — |
 | T5 | 12/7 | A | 主揪 iPhone／Safari | 部分通過 | 主揪停止招募後，首頁地圖上「山居 → 萬華車站」這團的黑點消失，只剩另 1 個招募中的團。截圖只有地圖，沒拍到停止招募的過程；「停招後聊天照常」尚未截圖確認。截圖：`docs/tests/system/screenshots/T5-iphone-map-after-stop.jpg` | — |
 | T6 | 12/7 | A＋組員 | 主揪樂樂／團員小安 Android／Chrome（4G） | 通過 | 行程「正門 → 捷運木柵動物園」14:20、3 人，已停止招募後在正門實測。主揪樂樂在上車點按「我到了」，到場名單顯示「已到場・定位」；小安在約 183 公尺外按，跳出「距離上車點約 183 公尺，請走近一點或請主揪手動確認」，沒有被算到場。之後主揪手動確認小安，名單變成「已到場・主揪確認」，按鈕變「你已到場」（T7 的前半段）。截圖：`docs/tests/system/screenshots/T6-*.jpg` | — |
+| T7 | 12/7 | A＋組員 | 團員 Android／Chrome（4G） | 部分通過 | 同一團實測：小安在 183 公尺外由主揪手動確認到場（見 T6）；阿哲晚到，在警衛室旁也由主揪手動確認，聊天室出現兩次「主揪已手動確認一位成員到場」，接著「主揪已標記出發，一路順風！」，行程狀態變「已出發」。**沒有錄到「還沒到齊時按出發被擋」的畫面**。截圖：`docs/tests/system/screenshots/T6-android-host-manual-confirm.jpg`、`docs/tests/system/screenshots/T7-android-departed.jpg` | — |
+| T8 | 12/7 | A＋組員 | 團員 Android／Chrome（4G）看主揪位置 | 通過 | 「正門 → 捷運木柵動物園」出發後在政大正門附近實測。團員打開「行程中」地圖即出現主揪的小車車；約 45 秒螢幕錄影中，小車車沿指南路一帶跟著主揪移動並畫出行經路線，下方持續顯示「最後更新 0 分鐘前」。截圖：`docs/tests/system/screenshots/T8-android-car-1～3.jpg`（依時間順序；錄影另存群組雲端） | — |
 | P1 | 12/7 | A | iPhone 17 Pro／Safari，Wi-Fi | 通過 | 錄影逐格量（30 fps），從按下前往到地圖底圖出現：0.73、0.63、0.73 秒，**平均 0.70 秒**；已登入、Safari 有快取 | — |
 | P1 | 12/7 | A | iPhone 17 Pro／Safari，4G | 通過 | 1.07、1.23、0.93 秒，**平均 1.08 秒**；已登入、Safari 有快取 | — |
 | P1 | 12/7 | A | Android／Chrome，Wi-Fi | 通過 | 錄影逐格量（約 24 fps）：2.1、2.2、3.3 秒，**平均 2.5 秒**（第 3 次先經過 Google 搜尋頁再跳轉，較慢）；多數時間停在「載入中…」 | — |
