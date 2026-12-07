@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Button, Field, Splash, VerifiedBadge, cx, inputClass } from "@/components/ui";
+import { Button, Field, Sheet, Splash, VerifiedBadge, cx, inputClass } from "@/components/ui";
 import { completeOnboarding, signOut, useAuth, useNextPath, withNext } from "@/lib/data/auth";
 
 type Gender = "male" | "female";
@@ -83,15 +83,6 @@ export default function OnboardingPage() {
               </button>
             </span>
           </label>
-          {showTerms && (
-            <ul className="mt-3 list-disc space-y-1.5 border-t border-line pt-3 pl-5 text-xs leading-relaxed text-muted">
-              <li>（草稿摘要，正式條款於第 4 批提供）</li>
-              <li>一起搭只協助媒合，不叫車、不代收代付；叫車與付款由主揪在外部處理，費用預設 AA。</li>
-              <li>我們只確認你擁有政大信箱，不代表確認學生身分。</li>
-              <li>退出、未到場會留下紀錄；互評與回報僅用於維護使用品質。</li>
-              <li>聊天訊息於行程結束後一段時間自動刪除；你可以隨時申請刪除帳號。</li>
-            </ul>
-          )}
         </div>
 
         {error && <p className="text-sm font-medium">{error}</p>}
@@ -102,6 +93,41 @@ export default function OnboardingPage() {
           改用其他信箱登入
         </button>
       </form>
+      <Sheet open={showTerms} onClose={() => setShowTerms(false)} title="使用條款與隱私權政策">
+        <div className="space-y-6 text-sm leading-6 text-ink">
+          <section className="space-y-2">
+            <h2 className="font-semibold">使用條款</h2>
+            <h3 className="font-medium">一、服務性質</h3>
+            <p>一起搭是學生課程專案開發的計程車共乘媒合平台，不提供計程車運輸、叫車派遣、代收代付或金流服務。</p>
+            <h3 className="font-medium">二、帳戶與使用資格</h3>
+            <p>使用者須以符合平台規定的政大電子郵件信箱完成驗證。電子郵件驗證僅代表使用者可使用該信箱，不代表平台已確認其真實身分或在學資格。</p>
+            <h3 className="font-medium">三、共乘與費用分攤</h3>
+            <p>使用者應自行協調集合時間、搭乘安排、叫車方式及車資分攤。平台不參與付款或代為處理款項。</p>
+            <h3 className="font-medium">四、使用者行為</h3>
+            <p>不得冒用身分、散布不實資訊、騷擾他人、惡意開團、濫用評分與回報功能，或從事違法及危害他人安全的行為。</p>
+            <h3 className="font-medium">五、退出與未到場</h3>
+            <p>無法依約搭乘時應儘早通知同行者並退出行程。停止招募後退出或未到場，可能依平台規則留下信用紀錄；現階段不自動扣分或停權。</p>
+            <h3 className="font-medium">六、互評及問題回報</h3>
+            <p>應根據實際經驗進行評分及回報，不得提供虛假或惡意內容。管理者得依平台規則處理問題回報。</p>
+            <h3 className="font-medium">七、至十、責任、服務調整、個資與聯絡</h3>
+            <p>使用者應自行注意人身與財物安全。平台為課程試辦服務，可能因測試、維護或功能調整而變更。個人資料請參閱下方隱私權政策；正式聯絡方式待專案負責人確認。</p>
+          </section>
+          <section className="space-y-2 border-t border-line pt-5">
+            <h2 className="font-semibold">隱私權政策</h2>
+            <h3 className="font-medium">一、蒐集與使用</h3>
+            <p>平台依功能蒐集政大信箱、使用者識別碼、暱稱、性別、條款同意紀錄、行程、聊天、互評、信用事件、問題回報及必要的技術資料，用於驗證、媒合、行程協調、安全維護、爭議處理及試辦評估。</p>
+            <h3 className="font-medium">二、利用與分享</h3>
+            <p>其他使用者只能依權限查看必要資訊；團內聊天限具有權限的成員存取，管理者的內部回報處理決定不向一般回報者公開。服務使用 Supabase、Vercel、Google Gmail（依部署設定）及 OpenStreetMap／Nominatim。</p>
+            <h3 className="font-medium">三、定位與路線</h3>
+            <p>到場確認使用位置判斷 150 公尺範圍，只保存結果、時間及方式，不另存原始座標。行程中僅主揪在主動同意且頁面開啟時分享位置，約每 15 秒更新；團員與管理者依權限查看路線。</p>
+            <h3 className="font-medium">四、保存、安全與權利</h3>
+            <p>聊天訊息與路線、回報紀錄及帳戶資料的保存期限目前仍待團隊確認與實作，這些文字不是已啟用的自動刪除承諾。平台透過驗證、資料庫權限與角色限制降低風險；使用者可依法申請查詢、更正、停止利用或刪除資料。</p>
+            <h3 className="font-medium">五、其他</h3>
+            <p>目前尚未提供自行刪除帳號功能；相關申請須透過專案團隊正式聯絡方式提出。政策可能因功能或法令更新，版本為 2026 年 12 月 7 日草案，待專案負責人及法律諮詢確認。</p>
+          </section>
+          <button type="button" className="w-full rounded-xl border border-line py-2 font-medium" onClick={() => setShowTerms(false)}>關閉</button>
+        </div>
+      </Sheet>
     </main>
   );
 }

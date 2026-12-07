@@ -122,8 +122,15 @@
 | P1 | 12/7 | A | Android／Chrome，4G | 通過 | 錄影逐格量（10 fps 判讀），從開始進入網站到地圖底圖出現：2.2、2.2、1.4 秒，**平均 1.9 秒**；第 1 次從 LINE 連結開啟（含啟動畫面），第 2、3 次中途經過 Google 頁面，從網址列切到網站起算；比 Wi-Fi 快，推測是前幾次測試已有快取 | — |
 | P2 | 12/7 | A | 筆電 Chrome ⇄ iPhone Safari，互傳 5 則，第三支手機錄影 | 通過（部分） | 逐格判讀（10 fps，誤差約 ±0.2 秒）：手機送出→筆電出現 0.5、0.65 秒；筆電送出→手機出現約 1.8 秒（按 Enter 的時間點較難判斷）；另 2 則畫面無法判讀。可判讀 3 則平均約 1.0 秒，都不用重新整理 | — |
 | P3 | 12/7 | A | 電腦 Chrome DevTools Lighthouse，Mobile 模式，已登入首頁 | 通過 | 3 次 Performance 分數 98／97／94，**中位數 97**；FCP 0.8 秒（三次相同）、LCP 2.2／2.3／2.8 秒、TBT 80／120／130 ms、CLS 0、Speed Index 2.6／2.1／2.9 秒；唯一非綠燈為第 3 次 LCP 2.8 秒（地圖底圖） | — |
-| S3 | 12/7 | A（Claude） | dev 資料庫，以 SQL 模擬阿哲（非主揪）身分，交易後 rollback 不留資料 | 通過 | 停止招募、出發、完成、標記未到場、手動確認到場、取消行程 6 項全被拒，分別回傳「只有主揪可以…」 | — |
-| S4 | 12/7 | A（Claude） | dev 資料庫，以 SQL 模擬若晴（008 申請中）與小安（008 主揪） | 通過 | 申請中讀到 0 則；主揪對照組讀到 1 則，證明訊息存在但被權限擋下；Realtime 依相同 RLS 推送 | — |
+| S1 | 12/4 | D | 瀏覽器 | 通過 | 輸入 `attacker@gmail.com` 後顯示只接受政大信箱並拒絕登入。 | — |
+| S2 | 12/7 | D（Codex API 實測） | dev Supabase；B（團員）／D（非團員） | 通過 | B 可讀取測試行程 004 的 4 筆 messages；非團員 D 使用 authenticated session 查詢同一行程回傳 0 筆且無法取得訊息內容。 | — |
+| S3 | 12/7 | A（dev Supabase 實測） | dev Supabase；一般 authenticated 非主揪帳號 | 通過 | A 已驗證非主揪呼叫 `close_recruiting`、`depart_trip`、`complete_trip`、`mark_no_show`、`confirm_arrival`、`cancel_trip` 共 6 項，全部被拒，並顯示「只有主揪可以……」。 | — |
+| S4 | 12/7 | A（dev Supabase 實測） | dev Supabase；pending 成員若晴／主揪小安 | 通過 | 申請中的若晴讀取行程 008 的 messages 得到 0 則；主揪小安讀到 1 則（正向對照組），符合 pending 成員無法讀取聊天室訊息的預期。 | — |
+| S5 | 12/4 | D | 瀏覽器 | 通過 | 未登入直接開啟 `/admin` 會導回登入頁。 | — |
+| S5 | 12/7 | D（Codex API／瀏覽器實測） | dev Supabase；一般 authenticated 非管理者 B | 通過 | B 直接開啟 `/admin` 顯示「只有管理者可以進入後台」且導覽列沒有管理入口；`admin_list_reports()` 回傳 42501；`resolve_report` 回傳只有管理者可以處理回報；嘗試修改自己的 `is_admin` 回傳 403，事後仍為 `false`。 | — |
+| S6 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated RPC | 通過 | A 12/3 整合測試已驗證不能重複評分及 1 分必須有原因；D 12/7 重新呼叫 `submit_rating`，重複評分回傳「你已評過這位同行者」，1 分不填原因回傳「給 1 分時請選擇原因」，資料未新增。 | — |
+| S7 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated API/RPC | 通過 | A 12/3 整合測試已驗證回報者讀不到處理決定；D 12/7 一般使用者可讀自己的回報與 `status`，查詢 `decision`／`resolved_by`／`resolved_at` 被 42501 拒絕，`resolve_report` 被拒；管理者可由 `admin_list_reports()` 讀取完整處理資料。 | — |
+| S8 | 12/4（既有聊天室）；手機實測日期未提供 | D（既有手動紀錄）／A（手機手動實測） | dev 測試版瀏覽器／手機 `yiqida.vercel.app` | 通過 | 既有聊天室與行程備註測試皆以純文字顯示，未執行 JavaScript。A 另回報手機開啟 `yiqida.vercel.app`，在聊天室輸入 `<script>alert(1)</script>` 後確認只顯示文字，未執行 `alert`。 | — |
 | U1 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 65 秒（25、140、30），錯誤共 7 次；P2 不知道地圖黑點可以按，P1 希望能搜尋目的地 | — |
 | U2 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 26 秒（27、26、25），錯誤 0 次 | — |
 | U3 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 12 秒（11、12、13），錯誤 0 次；滿意度平均 4.7（5、4、5） | — |
