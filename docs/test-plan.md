@@ -116,9 +116,15 @@
 | 編號 | 日期 | 測試者 | 手機／瀏覽器 | 結果（通過／失敗） | 數據或備註 | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | | | | | | |
-| S1 | 12/4 | Security test：非政大信箱登入 | 輸入 `attacker@gmail.com` | 顯示只接受政大信箱並拒絕登入 | 通過 | |
-| S5 | 12/4 | Security test：未登入開啟 `/admin` | 直接開啟 `/admin` | 導回 `/login` | 通過 | |
-| S8 | 12/4 | Security test：聊天室輸入 `<script>alert(1)</script>` | 實際輸入測試通過，畫面以文字顯示，沒有執行 `alert` | 通過 | |
+| S1 | 12/4 | D | 瀏覽器 | 通過 | 輸入 `attacker@gmail.com` 後顯示只接受政大信箱並拒絕登入。 | — |
+| S2 | 12/7 | D（Codex API 實測） | dev Supabase；B（團員）／D（非團員） | 通過 | B 可讀取測試行程 004 的 4 筆 messages；非團員 D 使用 authenticated session 查詢同一行程回傳 0 筆且無法取得訊息內容。 | — |
+| S3 | 12/7 | D（Codex API／RPC 實測） | dev Supabase；一般 authenticated 帳號 | 部分通過／受阻 | `close_recruiting`：已核准團員 D 呼叫非主揪行程 001，被拒且行程仍為 `recruiting`。`depart_trip`、`complete_trip` 的符合狀態測試資料 009／010 在目前 dev 專案不存在，無法以有效前置條件驗收；額外的 `mark_no_show`、`confirm_arrival` 在 schema cache 找不到。`cancel_trip` 同樣因測試行程不存在而受阻，未判定為通過。 | — |
+| S4 | 12/7 | D（Codex API 實測） | dev Supabase；主揪 A／pending 成員 C | 受阻 | 預定測試行程 008 的主揪與 pending 成員查詢 messages 皆為 0 筆；正向主揪對照也沒有訊息，表示目前 dev 測試資料不足，不能據此判定 pending 權限通過。Realtime 未執行。 | [#48](https://github.com/jl09dev/yiqida/issues/48) |
+| S5 | 12/4 | D | 瀏覽器 | 通過 | 未登入直接開啟 `/admin` 會導回登入頁。 | — |
+| S5 | 12/7 | D（Codex API／瀏覽器實測） | dev Supabase；一般 authenticated 非管理者 B | 通過 | B 直接開啟 `/admin` 顯示「只有管理者可以進入後台」且導覽列沒有管理入口；`admin_list_reports()` 回傳 42501；`resolve_report` 回傳只有管理者可以處理回報；嘗試修改自己的 `is_admin` 回傳 403，事後仍為 `false`。 | — |
+| S6 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated RPC | 通過 | A 12/3 整合測試已驗證不能重複評分及 1 分必須有原因；D 12/7 重新呼叫 `submit_rating`，重複評分回傳「你已評過這位同行者」，1 分不填原因回傳「給 1 分時請選擇原因」，資料未新增。 | — |
+| S7 | 12/3、12/7 | A（Claude）／D（Codex） | A：本機 Postgres 16、19 migrations；D：dev Supabase authenticated API/RPC | 通過 | A 12/3 整合測試已驗證回報者讀不到處理決定；D 12/7 一般使用者可讀自己的回報與 `status`，查詢 `decision`／`resolved_by`／`resolved_at` 被 42501 拒絕，`resolve_report` 被拒；管理者可由 `admin_list_reports()` 讀取完整處理資料。 | — |
+| S8 | 12/4（聊天室）；行程備註日期未確認 | D（手動實測提供） | dev 測試版瀏覽器 | 通過 | D 提供的手動實測結果，非本次 Codex 自動化：聊天室訊息欄位輸入 `<script>alert(1)</script>` 後以純文字顯示，未執行 `alert`；開團行程備註欄位輸入同一字串後以純文字顯示，未執行 JavaScript。兩個情境皆通過。 | — |
 | U1 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 65 秒（25、140、30），錯誤共 7 次；P2 不知道地圖黑點可以按，P1 希望能搜尋目的地 | — |
 | U2 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 26 秒（27、26、25），錯誤 0 次 | — |
 | U3 | 12/5 | B＋3 位同學 | iPhone 13／16／17，Safari | 通過 | 3/3 完成；平均 12 秒（11、12、13），錯誤 0 次；滿意度平均 4.7（5、4、5） | — |
