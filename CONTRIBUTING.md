@@ -62,7 +62,7 @@ AI 在寫任何程式之前，必須完整讀過本文件、`docs/spec.md`，以
 
 | 路徑 | 擁有者 |
 | --- | --- |
-| `docs/`、`CONTRIBUTING.md`、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`.github/` | A |
+| `docs/`、`CONTRIBUTING.md`、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、`HANDOFF.md`、`.github/` | A |
 | `package.json`、`package-lock.json`、`next.config.ts`、`tsconfig.json`、`eslint.config.mjs` | A |
 | `src/app/layout.tsx`、`src/app/globals.css`、`src/app/(app)/layout.tsx` | A |
 | `src/app/login/`、`src/app/onboarding/`、`src/app/(app)/password/` | A |
